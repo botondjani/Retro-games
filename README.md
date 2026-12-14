@@ -9,3 +9,15 @@ scripts/build_apk.sh
 ```
 
 Kimenet: `build/retro-games.apk` (debug, arm64). Az első futás letölti a Godot-ot, az export template-eket és az Android SDK-t (~1,5 GB).
+
+## Tesztek
+
+```
+/opt/godot/godot --headless --path . -s res://tests/run_tests.gd
+```
+
+## Felépítés
+
+- `scripts/core/` – közös alap (autoloadok): `Save` (JSON-mentés), `Actions` (bemeneti akciók), `Audio` (hang), `Router` (jelenetváltás, Android vissza gomb); `games.gd` a játéklista.
+- `scripts/ui/touch_controls.gd` – képernyős D-pad és A/B gombok, többujjas érintéssel.
+- `scenes/menu.tscn` – főmenü; `scenes/controls_test.tscn` – helyőrző a játékok helyén.

@@ -1,0 +1,42 @@
+extends Node
+## Jelenetváltás menü és játékok között; az Android vissza gomb / Esc a menübe visz, a menüben kilép.
+
+const MENU := "res://scenes/menu.tscn"
+
+var current_game := ""
+
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+
+
+func open_game(id: String) -> void:
+	var g := Games.get_game(id)
+	if g.is_empty():
+		push_error("Ismeretlen játék: %s" % id)
+		return
+	current_game = id
+	get_tree().change_scene_to_file(g.scene)
+
+
+func back_to_menu() -> void:
+	current_game = ""
+	get_tree().paused = false
+	get_tree().change_scene_to_file(MENU)
+
+
+func go_back() -> void:
+	if current_game == "":
+		get_tree().quit()
+	else:
+		back_to_menu()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		go_back.call_deferred()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_ESCAPE:
+		go_back.call_deferred()
