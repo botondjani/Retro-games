@@ -8,6 +8,7 @@ var click: AudioStreamWAV
 var _sfx: Array[AudioStreamPlayer] = []
 var _music := AudioStreamPlayer.new()
 var _song_id := ""
+var _tasks: Array[int] = []
 
 
 func _ready() -> void:
@@ -45,9 +46,17 @@ func play_song(id: String) -> void:
 		return
 	_song_id = id
 	_music.stop()
-	WorkerThreadPool.add_task(func() -> void:
+	for t in _tasks.filter(WorkerThreadPool.is_task_completed):
+		WorkerThreadPool.wait_for_task_completion(t)  # kész feladat lezárása, nem vár
+		_tasks.erase(t)
+	_tasks.append(WorkerThreadPool.add_task(func() -> void:
 		var wav := Music.get_song(id)
-		_song_ready.call_deferred(id, wav))
+		_song_ready.call_deferred(id, wav)))
+
+
+func _exit_tree() -> void:
+	for t in _tasks:
+		WorkerThreadPool.wait_for_task_completion(t)  # kilépéskor ne fusson tovább a renderelés
 
 
 func _song_ready(id: String, wav: AudioStreamWAV) -> void:

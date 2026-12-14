@@ -1,5 +1,5 @@
 extends SceneTree
-## Automata játékos a golyólövő pályáinak hangolásához: CD=0.6 godot --headless --path . -s res://tests/balance_bot.gd
+## Automata játékos a golyólövő pályáinak hangolásához: CD=0.6 LVLS=0,1,2 godot --headless --path . -s res://tests/balance_bot.gd
 func _initialize():
 	create_timer(500.0).timeout.connect(quit)
 	_r.call_deferred()
@@ -27,7 +27,7 @@ func _r():
 	for i in 5:
 		await process_frame
 	var g = current_scene
-	for lvl in 3:
+	for lvl in Array(OS.get_environment("LVLS").split(",")).map(func(x): return int(x)):
 		for run in 1:
 			g.start_level(lvl)
 			g.model.rng.seed = run * 13 + lvl

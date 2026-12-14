@@ -144,7 +144,7 @@ func test_ball_game(router: Node, save: Node) -> void:
 	router.open_game("ball")
 	await frames()
 	var g = current_scene
-	check(g.panel != null and g.panel.find_children("Btn*", "Button", true, false).size() == 3, "pályaválasztó: 3 pálya")
+	check(g.panel != null and g.panel.find_children("Btn*", "Button", true, false).size() == 6, "pályaválasztó: 6 pálya")
 	check(g.count_eggs(0) == 12 and g.count_eggs(1) == 9 and g.count_eggs(2) == 7, "tojások száma a pályákon")
 	g.start_level(0)
 	await frames()
@@ -210,7 +210,7 @@ func test_ball_game(router: Node, save: Node) -> void:
 	check(g.state == g.State.WON and int(save.get_value("ball", "unlocked", 1)) >= 2, "kijárat: pálya teljesítve, következő feloldva")
 
 	print("  végigjátszhatóság (bot)")
-	for lvl in 3:
+	for lvl in BallLevels.META.size():
 		g.start_level(lvl)
 		await frames()
 		var t := 0
@@ -346,7 +346,7 @@ func test_cave_game(router: Node, save: Node) -> void:
 	await frames()
 	var game = current_scene
 	check(game.controls.pads.size() == 6, "4 irány + A + B gomb")
-	check(game.panel != null and game.panel.find_children("Btn*", "Button", true, false).size() == 3, "pályaválasztó: 3 pálya")
+	check(game.panel != null and game.panel.find_children("Btn*", "Button", true, false).size() == 6, "pályaválasztó: 6 pálya")
 	game.start_level(0)
 	var start: Vector2i = game.model.player
 	for i in 20:
@@ -441,7 +441,7 @@ func _run() -> void:
 	await frames()
 	var game = current_scene
 	check(game.controls.pads.size() == 0, "nincs képernyős gomb (érintéssel céloz)")
-	check(game.panel != null and game.panel.find_children("Btn*", "Button", true, false).size() == 3, "pályaválasztó: 3 pálya")
+	check(game.panel != null and game.panel.find_children("Btn*", "Button", true, false).size() == 6, "pályaválasztó: 6 pálya")
 	game.start_level(0)
 	for i in 120:
 		game._process(1.0 / 60.0)
