@@ -26,7 +26,10 @@ var cur_color := 0
 var next_color := 0
 var shots: Array = []  # {pos, vel, color, gap}
 var coins: Array = []  # {pos, life}
-var fx: Array = []  # {pos, color, t, text}
+var parts := Particles.new()
+var recoil := 0.0  # lövéskor a bálvány hátrarándul
+var blink := 2.0
+var decor_items: Array = []  # {pos, kind, rot, size}
 var score := 0
 var level_score := 0
 var lives := 3
@@ -115,7 +118,7 @@ func start_level(idx: int, keep_score := false) -> void:
 	power_timer = 6.0
 	shots.clear()
 	coins.clear()
-	fx.clear()
+	parts.list.clear()
 	cur_color = model.rng.randi() % level.colors
 	next_color = model.rng.randi() % level.colors
 	state = State.PLAY
@@ -123,9 +126,11 @@ func start_level(idx: int, keep_score := false) -> void:
 
 
 func _process(delta: float) -> void:
-	for f in fx:
-		f.t += delta
-	fx = fx.filter(func(f: Dictionary) -> bool: return f.t < 1.0)
+	parts.update(delta)
+	recoil = move_toward(recoil, 0.0, delta * 5.0)
+	blink -= delta
+	if blink < -0.13:
+		blink = randf_range(2.0, 5.0)
 	if state == State.PLAY or state == State.DYING:
 		_step(delta)
 	queue_redraw()
@@ -182,7 +187,9 @@ func fire(target: Vector2) -> void:
 		return
 	aim = dir
 	var spd := SHOT_SPEED * (1.6 if aim_left > 0.0 else 1.0)
-	shots.append({"pos": level.shooter + dir * SHOOTER_R, "vel": dir * spd, "color": cur_color, "gap": false})
+	shots.append({"pos": level.shooter + dir * SHOOTER_R, "vel": dir * spd, "color": cur_color, "gap": false, "trail": []})
+	recoil = 1.0
+	parts.burst(level.shooter + dir * (SHOOTER_R + 6.0), 5, Color(1, 1, 1, 0.6), 160.0, 0.3, 5.0, 0.0, Particles.Kind.DOT, dir.angle(), 0.9)
 	cur_color = next_color
 	next_color = model.random_shot_color()
 	reload = 0.12 if aim_left > 0.0 else 0.2
@@ -201,6 +208,9 @@ func swap() -> void:
 func _update_shots(delta: float) -> void:
 	const SUB := 4
 	for s: Dictionary in shots.duplicate():
+		s.trail.push_front(s.pos)
+		if s.trail.size() > 6:
+			s.trail.pop_back()
 		var done := false
 		for k in SUB:
 			s.pos += s.vel * delta / SUB
@@ -247,6 +257,7 @@ func _land(s: Dictionary, hit: int) -> void:
 	else:
 		chain_count = 0
 		Audio.play_sfx(snd.hit)
+		parts.ring(s.pos, Color(PALETTE[s.color], 0.7), 30.0, 0.25)
 
 
 ## Halad-e a lövedék két láncszakasz közötti üres pályarészen át.
@@ -288,6 +299,8 @@ func _check_coin_hit(p: Vector2) -> void:
 		if c.pos.distance_to(p) < COIN_R + R:
 			coins.erase(c)
 			Audio.play_sfx(snd.coin)
+			parts.burst(c.pos, 14, Color("#ffd84a"), 320.0, 0.7, 7.0, 0.0, Particles.Kind.SPARK)
+			parts.ring(c.pos, Color("#ffe27a"), 60.0, 0.35)
 			_add_points(300, c.pos, "+300")
 
 
@@ -296,8 +309,11 @@ func _on_exploded(removed: Array, lvl: int) -> void:
 	for b: ChainModel.Ball in removed:
 		var p := curve.sample_baked(clampf(b.dist, 0.0, model.length))
 		center += p
-		fx.append({"pos": p, "color": PALETTE[b.color], "t": 0.0, "text": ""})
+		var col: Color = PALETTE[b.color]
+		parts.burst(p, 5, col.lightened(0.2), 260.0, 0.55, 6.0, 0.0, Particles.Kind.DOT)
+		parts.burst(p, 2, col.lightened(0.6), 200.0, 0.5, 6.0, 0.0, Particles.Kind.SPARK)
 	center /= removed.size()
+	parts.ring(center, Color(1, 1, 1, 0.8), 50.0 + removed.size() * 8.0, 0.4)
 	var pts := removed.size() * 10 + (lvl - 1) * 100
 	_add_points(pts, center, ("Kombó x%d  +%d" % [lvl, pts]) if lvl > 1 else "+%d" % pts)
 	var pop: AudioStreamWAV = snd.pop if lvl == 1 else Synth.sfx("square", 600.0 * pow(1.12, lvl - 1), 1200.0 * pow(1.12, lvl - 1), 0.12, 0.2)
@@ -314,7 +330,7 @@ func _add_points(pts: int, at: Vector2, text: String) -> void:
 	score += pts
 	level_score += pts
 	if text != "":
-		fx.append({"pos": at, "color": Color.WHITE, "t": 0.0, "text": text})
+		parts.text(at, text, Style.ACCENT if pts < 300 else Color("#7dffb0"), 30.0 + minf(pts / 40.0, 18.0))
 	if model.spawning and level_score >= level.target:
 		model.spawning = false
 		Audio.play_sfx(snd.full)
@@ -443,21 +459,16 @@ func _draw() -> void:
 		var p := curve.sample_baked(minf(b.shown_dist, model.length))
 		if b.from_t < 1.0:
 			p = b.from_pos.lerp(p, ease(b.from_t, 0.5))
-		_draw_ball(p, b.color, R)
+		var tan := (curve.sample_baked(minf(b.shown_dist + 2.0, model.length)) - curve.sample_baked(maxf(b.shown_dist - 2.0, 0.0))).normalized()
+		_draw_ball(p, b.color, R, b.shown_dist, tan)
 		if b.power != ChainModel.Power.NONE and (b.power_left > 4.0 or int(b.power_left * 5) % 2 == 0):
 			_draw_power_icon(p, b.power)
 	for s: Dictionary in shots:
+		for i in range(s.trail.size() - 1, 0, -1):
+			draw_circle(s.trail[i], R * (1.0 - i * 0.13), Color(PALETTE[s.color], 0.25 - i * 0.035))
 		_draw_ball(s.pos, s.color, R)
 	_draw_shooter()
-	for f: Dictionary in fx:
-		var a: float = 1.0 - f.t
-		if f.text == "":
-			Gfx.draw_glow(self, f.pos, R * (1.5 + f.t * 2.0), Color(f.color, a * 0.8))
-			for k in 6:  # szétrepülő szilánkok
-				var d: Vector2 = Vector2.from_angle(k * TAU / 6.0 + f.pos.x) * (10.0 + f.t * 70.0)
-				draw_circle(f.pos + d, 5.0 * a, Color(f.color.lightened(0.3), a))
-		else:
-			Gfx.text(self, f.pos + Vector2(-200, -f.t * 60.0), f.text, 34, Color(Style.ACCENT, a), HORIZONTAL_ALIGNMENT_CENTER, 400)
+	parts.draw(self)
 	_draw_hud()
 
 
@@ -465,12 +476,71 @@ func _draw() -> void:
 ## így az egymást fedő szakaszok nem sötétednek be. A golyók alá rajzolódik.
 func _clear_groove() -> void:
 	for n in get_children():
-		if n is CanvasGroup:
+		if n is CanvasGroup or n.name.begins_with("Decor"):
 			n.queue_free()
+
+
+## Padlódíszek (moha, kavics, repedés, páfrány): a pálya és a torony közelét elkerülik.
+func _build_decor() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1000 + level_idx
+	decor_items.clear()
+	for attempt in 160:
+		if decor_items.size() >= 34:
+			break
+		var p := Vector2(rng.randf_range(20, BASE.x - 20), rng.randf_range(90, BASE.y - 20))
+		var ok: bool = p.distance_to(level.shooter) > SHOOTER_R + 50.0
+		for i in range(0, path_pts.size(), 4):
+			if not ok:
+				break
+			ok = path_pts[i].distance_to(p) > ChainModel.D + 16.0
+		if ok:
+			decor_items.append({"pos": p, "kind": ["moss", "moss", "pebbles", "crack", "fern", "fern"][rng.randi() % 6],
+				"rot": rng.randf() * TAU, "size": rng.randf_range(0.7, 1.3), "seed": rng.randi()})
+	var d := Node2D.new()
+	d.name = "Decor"
+	d.show_behind_parent = true
+	d.draw.connect(_draw_decor.bind(d))
+	add_child(d)
+
+
+func _draw_decor(ci: Node2D) -> void:
+	for it: Dictionary in decor_items:
+		var p: Vector2 = it.pos
+		var k: float = it.size
+		var r := RandomNumberGenerator.new()
+		r.seed = it.seed
+		match it.kind:
+			"moss":
+				for j in 7:
+					var o := Vector2(r.randf_range(-22, 22), r.randf_range(-12, 12)) * k
+					ci.draw_circle(p + o, r.randf_range(7, 14) * k, Color(0.3, 0.55, 0.2, 0.28))
+				for j in 5:
+					ci.draw_circle(p + Vector2(r.randf_range(-16, 16), r.randf_range(-8, 8)) * k, 3.0 * k, Color(0.5, 0.75, 0.3, 0.35))
+			"pebbles":
+				for j in 3:
+					Gfx.draw_sphere(ci, p + Vector2(r.randf_range(-14, 14), r.randf_range(-8, 8)) * k, r.randf_range(4, 8) * k, Color("#9a8f80"), 0.3)
+			"crack":
+				var pts := PackedVector2Array([p])
+				var a: float = it.rot
+				for j in 5:
+					a += r.randf_range(-0.8, 0.8)
+					pts.append(pts[-1] + Vector2.from_angle(a) * r.randf_range(10, 18) * k)
+				ci.draw_polyline(pts, Color(0, 0, 0, 0.35), 2.5, true)
+				ci.draw_polyline(pts, Color(1, 1, 1, 0.1), 1.0, true)
+			"fern":
+				for j in 6:
+					var a: float = it.rot + j * TAU / 6.0 + r.randf_range(-0.2, 0.2)
+					var tip := p + Vector2.from_angle(a) * 26.0 * k
+					var side := Vector2.from_angle(a + PI / 2) * 5.0 * k
+					var midp := p.lerp(tip, 0.5)
+					ci.draw_colored_polygon(PackedVector2Array([p, midp + side, tip, midp - side]), Color("#3f7d35").lightened(j * 0.04))
+					ci.draw_line(p, tip, Color("#2c5a25"), 1.5, true)
 
 
 func _build_groove() -> void:
 	_clear_groove()
+	_build_decor()
 	var g := CanvasGroup.new()
 	g.show_behind_parent = true
 	g.self_modulate = Color(1, 1, 1, 0.6)
@@ -503,9 +573,22 @@ func _draw_path() -> void:
 		draw_arc(end, R + 6.0 - i * 6.0, a, a + 2.2, 12, Color(hot, 0.9), 3.0, true)
 
 
-func _draw_ball(p: Vector2, color_idx: int, r: float) -> void:
+## Golyó: árnyék, árnyalt gömb, és ha a pályán gurul, a haladással forgó sáv.
+func _draw_ball(p: Vector2, color_idx: int, r: float, roll := -1.0, tan := Vector2.ZERO) -> void:
 	draw_circle(p + Vector2(2, 4), r, Color(0, 0, 0, 0.3))
-	Gfx.draw_sphere(self, p, r, PALETTE[color_idx])
+	var col: Color = PALETTE[color_idx]
+	Gfx.draw_sphere(self, p, r, col)
+	if roll >= 0.0 and tan != Vector2.ZERO:
+		# gördülés: a forgástengelyen átmenő főkör látható fele (felülnézeti vetület)
+		var n := tan.orthogonal()
+		for k in 2:
+			var phi := roll / r + k * PI * 0.5
+			var t0 := 0.0 if sin(phi) > 0.0 else PI
+			var pts := PackedVector2Array()
+			for j in 13:
+				var th := t0 + PI * j / 12.0
+				pts.append(p + (n * cos(th) + tan * sin(th) * cos(phi)) * r * 0.86)
+			draw_polyline(pts, Color(col.darkened(0.4), 0.55), 2.5, true)
 
 
 func _draw_power_icon(p: Vector2, kind: int) -> void:
@@ -538,18 +621,37 @@ func _draw_shooter() -> void:
 			if i % 2 == 0:
 				draw_circle(p, 3.0, Color(PALETTE[cur_color], 0.85))
 	var t := Time.get_ticks_msec() / 1000.0
+	# talapzat: kőkorong forgó rúnákkal
 	draw_circle(c + Vector2(4, 8), SHOOTER_R + 6.0, Color(0, 0, 0, 0.35))
-	Gfx.draw_sphere(self, c, SHOOTER_R + 4.0, Color("#3a7d6a"), 0.5)
-	for i in 8:  # forgó rúnapontok
+	Gfx.draw_sphere(self, c, SHOOTER_R + 4.0, Color("#5d6470"), 0.3)
+	for i in 8:
 		var a := t * 0.6 + i * TAU / 8.0
-		draw_circle(c + Vector2.from_angle(a) * (SHOOTER_R - 8.0), 4.0, Color(Style.ACCENT, 0.8))
-	var side := aim.orthogonal() * 22.0
-	var tip := c + aim * (SHOOTER_R + 18.0)
-	draw_colored_polygon(PackedVector2Array([c + side, tip + side * 0.75, tip - side * 0.75, c - side]), Color("#1f4a3e"))
-	draw_colored_polygon(PackedVector2Array([c + side * 0.4, tip + side * 0.4, tip + side * 0.75, c + side]), Color("#2e6a59"))
-	Gfx.draw_glow(self, c + aim * (SHOOTER_R - 4.0), R * 2.2, Color(PALETTE[cur_color], 0.5))
-	_draw_ball(c + aim * (SHOOTER_R - 4.0), cur_color, R)
-	Gfx.draw_sphere(self, c - aim * 24.0, 12.0, PALETTE[next_color])
+		draw_circle(c + Vector2.from_angle(a) * (SHOOTER_R - 4.0), 3.5, Color(Style.ACCENT, 0.55 + 0.45 * sin(t * 3.0 + i)))
+	# a bálvány a célzás irányába fordul (helyi -y = előre); lövéskor hátrarándul
+	var xf := Transform2D(aim.angle() + PI / 2, c + aim * (-recoil * 9.0))
+	var stone := Color("#3f8f78")
+	draw_set_transform_matrix(xf)
+	draw_style_box(Style.box(stone.darkened(0.25), 22, 0), Rect2(-30, -26, 60, 58))  # hátsó tömb
+	for k in 3:  # tollkorona hátul
+		var bx := -16.0 + k * 16.0
+		draw_colored_polygon(PackedVector2Array([Vector2(bx - 7, 26), Vector2(bx, 44 + (4.0 if k == 1 else 0.0)), Vector2(bx + 7, 26)]), [Color("#ff4f6e"), Style.ACCENT, Color("#3fb8ff")][k])
+	draw_style_box(Style.box(stone, 20, 6), Rect2(-27, -40, 54, 56))  # fej
+	draw_rect(Rect2(-20, -33, 40, 4), stone.lightened(0.25))
+	for side in [-1.0, 1.0]:  # szemek: néha pislognak
+		var e := Vector2(side * 12.0, -14.0)
+		if blink < 0.0:
+			draw_line(e + Vector2(-6, 0), e + Vector2(6, 0), Color("#10201b"), 3.0)
+		else:
+			draw_circle(e, 7.5, Color("#fff8e0"))
+			draw_circle(e + Vector2(0, -2.5), 4.0, Color("#10201b"))
+			draw_circle(e + Vector2(-1.5, -4), 1.5, Color.WHITE)
+		draw_line(e + Vector2(-8, -10), e + Vector2(8, -10 + side * 3.0), stone.darkened(0.5), 3.0)  # szemöldök
+	draw_style_box(Style.box(Color("#14231e"), 12, 0), Rect2(-14, -46, 28, 14))  # száj
+	draw_set_transform(Vector2.ZERO)
+	var mouth := xf * Vector2(0, -46)
+	Gfx.draw_glow(self, mouth, R * 2.2, Color(PALETTE[cur_color], 0.5))
+	_draw_ball(mouth, cur_color, R)
+	Gfx.draw_sphere(self, xf * Vector2(0, 8), 10.0, PALETTE[next_color])  # következő golyó a homlokon
 
 
 func _draw_hud() -> void:

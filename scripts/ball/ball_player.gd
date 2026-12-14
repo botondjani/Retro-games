@@ -5,6 +5,8 @@ extends CharacterBody2D
 
 enum Form { NORMAL, LIGHT, HEAVY }
 
+signal landed(speed: float)  # földet ért (a függőleges sebességgel) – por, lapulás
+
 ## r: sugár, grav: gravitáció, jump: ugrás kezdősebessége, speed: max. vízszintes sebesség,
 ## water: függőleges gyorsulás vízben (+ süllyed, - felhajt), sink: max. süllyedési sebesség.
 const STATS := {
@@ -23,6 +25,12 @@ var _coyote := 0.0
 var _buffer := 0.0
 var _stroke_cd := 0.0
 var _shape := CircleShape2D.new()
+# csak a megjelenést befolyásolják:
+var squash := 0.0  # földet éréskor lapul, majd visszarugózik
+var look := 1.0  # a szemek iránya (-1 bal, 1 jobb), simítva
+var trail: Array[Vector2] = []  # gyors mozgásnál elmosódott "szellemképek"
+var _blink := 2.0
+var _t := 0.0
 
 
 func _ready() -> void:
@@ -81,8 +89,30 @@ func step(delta: float, dir: float, jump_pressed: bool) -> void:
 			_buffer = 0.0
 			_coyote = 0.0
 
+	var was_floor := is_on_floor()
+	var vy := velocity.y
 	move_and_slide()
 	roll += get_real_velocity().x * delta / radius()
+	if not was_floor and is_on_floor() and vy > 250.0:
+		squash = clampf(vy / 2200.0, 0.08, 0.32)
+		landed.emit(vy)
+	queue_redraw()
+
+
+func _process(delta: float) -> void:
+	_t += delta
+	squash = move_toward(squash, 0.0, delta * 1.4)
+	if absf(velocity.x) > 20.0:
+		look = move_toward(look, signf(velocity.x), delta * 6.0)
+	_blink -= delta
+	if _blink < -0.12:
+		_blink = randf_range(2.0, 4.5)
+	if velocity.length() >= 420.0:
+		trail.push_front(global_position)
+		if trail.size() > 6:
+			trail.pop_back()
+	elif not trail.is_empty():
+		trail.pop_back()  # lassulva fokozatosan eltűnik
 	queue_redraw()
 
 
@@ -93,26 +123,50 @@ func bounce(v: float) -> void:
 
 func _draw() -> void:
 	var r := radius()
-	draw_circle(Vector2(2, 4), r, Color(0, 0, 0, 0.2))
+	var col: Color = {Form.NORMAL: Color("#e8352c"), Form.LIGHT: Color("#f4d35e"), Form.HEAVY: Color("#7d8597")}[form]
+	for i in range(trail.size() - 1, 0, -1):  # szellemképek
+		draw_circle(to_local(trail[i]), r * (1.0 - i * 0.1), Color(col, 0.22 - i * 0.03))
+	# lapulás földet éréskor, nyúlás gyors esésnél/emelkedésnél (az alja a talajon marad)
+	var k := 0.0 if is_on_floor() else clampf(absf(velocity.y) / 2600.0, 0.0, 0.14)
+	var sc := Vector2(1.0 + squash - k, 1.0 - squash + k)
+	draw_set_transform(Vector2(0, r * squash), 0.0, sc)
 	match form:
 		Form.NORMAL:
-			Gfx.draw_sphere(self, Vector2.ZERO, r, Color("#e8352c"))
-			# gördülést jelző csík (a gömb árnyalása nem forog, csak a minta)
+			Gfx.draw_sphere(self, Vector2.ZERO, r, col)
 			var d := Vector2.from_angle(roll)
-			draw_arc(d * r * 0.25, r * 0.78, roll + 0.9, roll + 2.25, 12, Color(1, 1, 1, 0.55), 3.5, true)
+			draw_arc(d * r * 0.25, r * 0.78, roll + 0.9, roll + 2.25, 12, Color(1, 1, 1, 0.45), 3.0, true)
 		Form.LIGHT:
 			var cols := [Color("#f4d35e"), Color("#f2f2f2"), Color("#3f8cff")]
 			for i in 6:
 				var a := roll + i * TAU / 6.0
 				var pts := PackedVector2Array([Vector2.ZERO])
-				for k in 7:
-					pts.append(Vector2.from_angle(a + k * TAU / 36.0) * r)
+				for j in 7:
+					pts.append(Vector2.from_angle(a + j * TAU / 36.0) * r)
 				draw_colored_polygon(pts, cols[i % 3])
 			draw_arc(Vector2.ZERO, r - 1.0, 0, TAU, 32, Color(0, 0, 0, 0.3), 2.0, true)
 			Gfx.draw_glow(self, Vector2(-r * 0.3, -r * 0.35), r * 0.7, Color(1, 1, 1, 0.55))
 		Form.HEAVY:
-			Gfx.draw_sphere(self, Vector2.ZERO, r, Color("#7d8597"), 1.4)
+			Gfx.draw_sphere(self, Vector2.ZERO, r, col, 1.4)
 			for i in 3:
-				var p := Vector2.from_angle(roll + i * 2.1) * r * 0.55
-				draw_circle(p, r * 0.13, Color("#4a4e59"))
-				draw_circle(p + Vector2(-1, -1), r * 0.06, Color(1, 1, 1, 0.5))
+				var p := Vector2.from_angle(roll + i * 2.1) * r * 0.62
+				draw_circle(p, r * 0.12, Color("#4a4e59"))
+				draw_circle(p + Vector2(-1, -1), r * 0.05, Color(1, 1, 1, 0.5))
+	_draw_eyes(r)
+	draw_set_transform(Vector2.ZERO)
+
+
+## Két szem: a mozgás irányába néz, néha pislog; nehéz formában "elszánt" szemöldök.
+func _draw_eyes(r: float) -> void:
+	var shut := _blink < 0.0
+	var dir := Vector2(look, clampf(velocity.y / 900.0, -0.6, 0.6))
+	for side in [-1.0, 1.0]:
+		var e := Vector2(look * r * 0.28 + side * r * 0.24, -r * 0.18)
+		var er := Vector2(r * 0.19, r * (0.03 if shut else 0.25))
+		draw_set_transform(Vector2(0, r * squash) + e * Vector2(1.0 + squash, 1.0 - squash), 0.0, er / 10.0)
+		draw_circle(Vector2.ZERO, 10.0, Color.WHITE)
+		if not shut:
+			draw_circle(dir * 4.0, 5.5, Color("#1b1030"))
+			draw_circle(dir * 4.0 + Vector2(-2, -3), 2.0, Color.WHITE)
+		if form == Form.HEAVY:
+			draw_line(Vector2(-12, -14 + side * 4.0 * look), Vector2(12, -14 - side * 4.0 * look), Color("#2a2d36"), 5.0)
+	draw_set_transform(Vector2(0, r * squash), 0.0, Vector2(1.0 + squash, 1.0 - squash))

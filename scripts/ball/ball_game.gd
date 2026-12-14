@@ -32,7 +32,12 @@ var checkpoint_form := BallPlayer.Form.NORMAL
 var lives := 3
 var dead_timer := 0.0
 var level_time := 0.0
-var fx: Array = []  # {pos, color, t}
+var parts := Particles.new()
+var decor: Array = []  # {pos, kind, seed} – fű, virág, kő, bokor a felszínen
+var springs := {}  # Vector2i -> idő az utolsó rugózás óta (összenyomódás animációhoz)
+var flag_t := 9.0  # az ellenőrzőpont zászlajának felhúzása
+var was_water := false
+var bubble_t := 0.0
 
 var ui := CanvasLayer.new()
 var hud := Label.new()
@@ -116,7 +121,9 @@ func start_level(idx: int) -> void:
 	crates.clear()
 	collected.clear()
 	enemies.clear()
-	fx.clear()
+	parts.list.clear()
+	springs.clear()
+	flag_t = 9.0
 	eggs_total = count_eggs(idx)
 	lives = 3
 	level_time = 0.0
@@ -166,7 +173,9 @@ func start_level(idx: int) -> void:
 	_add_rect(ground, Rect2(w * T, -4 * T, T, (h + 4) * T))
 	player = BallPlayer.new()
 	player.position = start
+	player.landed.connect(_on_landed)
 	world.add_child(player)
+	_build_decor()
 	water = Node2D.new()
 	water.draw.connect(_draw_water)
 	world.add_child(water)
@@ -218,9 +227,20 @@ func _physics_process(delta: float) -> void:
 
 
 func _process(delta: float) -> void:
-	for f in fx:
-		f.t += delta
-	fx = fx.filter(func(f: Dictionary) -> bool: return f.t < 0.6)
+	parts.update(delta)
+	flag_t += delta
+	for c in springs:
+		springs[c] += delta
+	for e: Dictionary in enemies:
+		if not e.alive and e.get("squish", 0.0) > 0.0:
+			e.squish -= delta
+			if e.squish <= 0.0:
+				parts.burst(e.pos, 10, Color("#9b4fd0"), 260.0, 0.5, 7.0, 900.0, Particles.Kind.CHIP)
+	if player and player.in_water and state == State.PLAY:
+		bubble_t -= delta
+		if bubble_t <= 0.0:
+			bubble_t = 0.25
+			parts.burst(player.position + Vector2(randf_range(-8, 8), -player.radius()), 1, Color(1, 1, 1, 0.7), 40.0, 1.0, 4.0, -260.0, Particles.Kind.DOT, -PI * 0.5, 0.5)
 	if entities:
 		entities.queue_redraw()
 	if camera:
@@ -236,6 +256,13 @@ func step(delta: float, dir: float, jump: bool) -> void:
 	player.step(delta, dir, jump)
 	if jump and was_floor and not player.is_on_floor():
 		Audio.play_sfx(snd.jump)
+		parts.burst(player.position + Vector2(0, player.radius()), 5, Color(1, 1, 1, 0.7), 90.0, 0.35, 5.0, 0.0, Particles.Kind.DOT, PI * 0.5, PI)
+	if player.in_water != was_water:
+		was_water = player.in_water
+		if absf(player.velocity.y) > 80.0:  # csobbanás
+			var sp := Vector2(player.position.x, floorf(player.position.y / T + (0.5 if player.in_water else 0.0)) * T)
+			parts.burst(sp, 12, Color(0.75, 0.9, 1.0, 0.9), 380.0, 0.6, 5.0, 1300.0, Particles.Kind.DOT, -PI * 0.5, 1.4)
+			parts.ring(sp, Color(1, 1, 1, 0.6), 40.0, 0.4)
 	for i in player.get_slide_collision_count():
 		var body := player.get_slide_collision(i).get_collider() as Node
 		if body and body.has_meta("cell") and player.form == BallPlayer.Form.HEAVY:
@@ -257,7 +284,9 @@ func _break_crate(body: Node) -> void:
 	body.get_parent().remove_child(body)  # azonnal tűnjön el az ütközők közül
 	body.queue_free()
 	_set_cell(c, ".")
-	fx.append({"pos": Vector2(c) * T + Vector2(T, T) * 0.5, "color": Color("#a0703c"), "t": 0.0})
+	var mid := Vector2(c) * T + Vector2(T, T) * 0.5
+	parts.burst(mid, 12, Color("#b9803f"), 420.0, 0.8, 11.0, 1400.0, Particles.Kind.CHIP, -PI * 0.5, PI * 1.2)
+	parts.burst(mid, 6, Color(0.85, 0.75, 0.6, 0.6), 120.0, 0.6, 12.0)
 	Audio.play_sfx(snd.crate)
 	tiles.queue_redraw()
 
@@ -281,19 +310,24 @@ func _check_cells() -> void:
 					if not collected.has(c) and player.position.distance_to(tl + Vector2(T, T) * 0.5) < r + 12.0:
 						collected[c] = true
 						Audio.play_sfx(snd.egg)
-						fx.append({"pos": tl + Vector2(T, T) * 0.5, "color": Color.WHITE, "t": 0.0})
+						var ep := tl + Vector2(T, T) * 0.5
+						parts.burst(ep, 8, Color("#fff3a0"), 260.0, 0.5, 5.0, 0.0, Particles.Kind.SPARK)
+						parts.text(ep + Vector2(0, -10), "+1", Style.ACCENT, 28.0)
 				"N", "L", "H":
 					var f: BallPlayer.Form = {"N": BallPlayer.Form.NORMAL, "L": BallPlayer.Form.LIGHT, "H": BallPlayer.Form.HEAVY}[cell(x, y)]
 					if player.form != f and _circle_hits(Rect2(tl + Vector2(8, 8), Vector2(T - 16, T - 16))):
 						player.set_form(f)
 						Audio.play_sfx(snd.form)
-						fx.append({"pos": player.position, "color": Color("#ffe066"), "t": 0.0})
+						parts.ring(player.position, Color("#ffe066"), 70.0, 0.45)
+						parts.burst(player.position, 12, Color("#fff6b0"), 300.0, 0.6, 6.0, 0.0, Particles.Kind.SPARK)
 				"K":
 					if c != checkpoint_cell and _circle_hits(Rect2(tl, Vector2(T, T))):
 						checkpoint_cell = c
 						checkpoint = tl + Vector2(T * 0.5, T * 0.5)
 						checkpoint_form = player.form
 						Audio.play_sfx(snd.check)
+						flag_t = 0.0
+						parts.burst(tl + Vector2(T * 0.5, 4), 10, Color("#7dff9a"), 220.0, 0.6, 5.0, 300.0, Particles.Kind.SPARK)
 				"^":
 					if _circle_hits(Rect2(tl + Vector2(5, T * 0.45), Vector2(T - 10, T * 0.55))):
 						die()
@@ -302,6 +336,7 @@ func _check_cells() -> void:
 					if player.velocity.y >= -10.0 and _circle_hits(Rect2(tl + Vector2(2, T * 0.6), Vector2(T - 4, T * 0.4))):
 						player.bounce(SPRING_V)
 						Audio.play_sfx(snd.spring)
+						springs[c] = 0.0
 				"X":
 					if _circle_hits(Rect2(tl + Vector2(8, -T), Vector2(T - 16, 2 * T))):  # 2 csempe magas kapu
 						_win()
@@ -322,7 +357,9 @@ func _update_enemies(delta: float) -> void:
 		if player.position.distance_to(e.pos) < player.radius() + ENEMY_R - 2.0:
 			if player.velocity.y > 50.0 and player.position.y < e.pos.y - 6.0 or player.form == BallPlayer.Form.HEAVY:
 				e.alive = false
-				fx.append({"pos": e.pos, "color": Color("#8e44ad"), "t": 0.0})
+				e["squish"] = 0.45  # rajz: kilapul, majd szétpukkan
+				parts.ring(e.pos, Color(1, 1, 1, 0.8), 45.0, 0.3)
+				parts.burst(e.pos, 8, Color("#ffd23f"), 250.0, 0.5, 5.0, 0.0, Particles.Kind.SPARK)
 				Audio.play_sfx(snd.stomp)
 				if player.form != BallPlayer.Form.HEAVY or player.velocity.y > 50.0:
 					player.bounce(STOMP_V)
@@ -338,7 +375,9 @@ func die() -> void:
 	state = State.DEAD
 	dead_timer = 1.0
 	player.visible = false
-	fx.append({"pos": player.position, "color": Color("#2fb8a8"), "t": 0.0})
+	var pc: Color = {BallPlayer.Form.NORMAL: Color("#e8352c"), BallPlayer.Form.LIGHT: Color("#f4d35e"), BallPlayer.Form.HEAVY: Color("#7d8597")}[player.form]
+	parts.burst(player.position, 16, pc, 480.0, 0.9, 9.0, 1300.0, Particles.Kind.CHIP)
+	parts.ring(player.position, Color(1, 1, 1, 0.8), 80.0, 0.4)
 	Audio.play_sfx(snd.die)
 	_update_hud()
 
@@ -393,6 +432,36 @@ func _clear_panel() -> void:
 	if panel:
 		panel.queue_free()
 		panel = null
+
+
+func _on_landed(speed: float) -> void:
+	var foot := player.position + Vector2(0, player.radius() - 2.0)
+	var n := clampi(int(speed / 150.0), 2, 8)
+	parts.burst(foot, n, Color(0.95, 0.9, 0.8, 0.75), 60.0 + speed * 0.08, 0.45, 6.0, -30.0, Particles.Kind.DOT, -PI * 0.5, PI * 1.1)
+
+
+## Felszíni díszek: csak üres, sima talajcsempék tetejére, cellánként determinisztikusan.
+func _build_decor() -> void:
+	decor.clear()
+	for y in range(1, h):
+		for x in w:
+			if rows[y][x] != "#" or rows[y - 1][x] != ".":
+				continue
+			var hs := (x * 73856093 ^ y * 19349663) & 0xffff
+			var roll := hs % 100
+			var kind := ""
+			if roll < 34:
+				kind = "tuft"
+			elif roll < 48:
+				kind = "flower"
+			elif roll < 55:
+				kind = "rock"
+			elif roll < 61:
+				kind = "bush"
+			elif roll < 64:
+				kind = "shroom"
+			if kind != "":
+				decor.append({"pos": Vector2(x * T + 6 + (hs >> 7) % 28, y * T), "kind": kind, "seed": hs})
 
 
 func _update_hud() -> void:
@@ -456,11 +525,6 @@ func _draw_tiles() -> void:
 						var tip := Vector2(bx + 5.75, tl.y + T * 0.4)
 						tiles.draw_colored_polygon(PackedVector2Array([Vector2(bx, base_y), tip, Vector2(bx + 5.75, base_y)]), Color("#e9eef5"))
 						tiles.draw_colored_polygon(PackedVector2Array([Vector2(bx + 5.75, base_y), tip, Vector2(bx + 11.5, base_y)]), Color("#8d96a6"))
-				"J":
-					tiles.draw_rect(Rect2(tl + Vector2(4, T - 7), Vector2(T - 8, 7)), Color("#3d4250"))
-					tiles.draw_polyline(PackedVector2Array([tl + Vector2(10, T - 7), tl + Vector2(30, T - 12), tl + Vector2(10, T - 17), tl + Vector2(30, T - 22)]), Color("#c9ced8"), 4.0, true)
-					var pad := Style.box(Color("#ff5a4f"), 4, 3)
-					tiles.draw_style_box(pad, Rect2(tl + Vector2(3, T - 30), Vector2(T - 6, 9)))
 
 
 func _draw_water() -> void:
@@ -489,11 +553,19 @@ func _draw_water() -> void:
 
 func _draw_entities() -> void:
 	var t := Time.get_ticks_msec() / 1000.0
-	var form_cols := {"N": Color("#2fb8a8"), "L": Color("#f4d35e"), "H": Color("#7d8597")}
+	# csak a látható sáv (+ ráhagyás) díszeit és tárgyait rajzoljuk
+	var view := get_viewport_rect().size / camera.zoom
+	var cx := camera.get_screen_center_position().x
+	var x0 := maxi(0, int((cx - view.x * 0.5) / T) - 2)
+	var x1 := mini(w, int((cx + view.x * 0.5) / T) + 3)
+	for d: Dictionary in decor:
+		if d.pos.x >= x0 * T and d.pos.x < x1 * T:
+			_draw_decor(d, t)
+	var form_cols := {"N": Color("#e8352c"), "L": Color("#f4d35e"), "H": Color("#7d8597")}
 	for y in h:
-		for x in w:
+		for x in range(x0, x1):
 			var ch := rows[y][x]
-			if not "ENLHKX".contains(ch):
+			if not "ENLHKXJ".contains(ch):
 				continue
 			var c := Vector2(x * T + T * 0.5, y * T + T * 0.5)
 			match ch:
@@ -501,52 +573,122 @@ func _draw_entities() -> void:
 					if collected.has(Vector2i(x, y)):
 						continue
 					var p := c + Vector2(0, sin(t * 3.0 + x) * 3.0)
-					Gfx.draw_glow(entities, p, 26.0, Color(1, 0.95, 0.6, 0.55))
-					entities.draw_set_transform(p, 0.0, Vector2(0.8, 1.0))
+					Gfx.draw_glow(entities, p, 24.0 + sin(t * 4.0 + x) * 3.0, Color(1, 0.95, 0.6, 0.5))
+					entities.draw_set_transform(p, sin(t * 2.0 + x * 1.3) * 0.18, Vector2(0.8, 1.0))
 					Gfx.draw_sphere(entities, Vector2.ZERO, 13.0, Color("#fff3da"), 0.8)
 					entities.draw_circle(Vector2(-4, -3), 2.5, Color("#e9b44c"))
 					entities.draw_circle(Vector2(4, 4), 2.0, Color("#e9b44c"))
 					entities.draw_circle(Vector2(3, -7), 1.6, Color("#e9b44c"))
 					entities.draw_set_transform(Vector2.ZERO)
+					var sp := 0.5 + 0.5 * sin(t * 3.0 + x * 2.0)
+					Gfx.draw_sparkle(entities, p + Vector2(8, -10), 3.0 * sp * sp)
 				"N", "L", "H":
 					var col: Color = form_cols[ch]
 					entities.draw_style_box(Style.box(Color("#4a4f5e"), 6, 4), Rect2(c + Vector2(-20, 10), Vector2(40, 12)))
 					var bob := sin(t * 4.0) * 3.0
-					Gfx.draw_glow(entities, c + Vector2(0, -4 + bob), 34.0, Color(col, 0.7))
-					Gfx.draw_sphere(entities, c + Vector2(0, -4 + bob), 11.0, col)
+					var oc := c + Vector2(0, -6 + bob)
+					Gfx.draw_glow(entities, oc, 34.0, Color(col, 0.7))
+					for i in 3:  # körülötte keringő fénypontok
+						var a := t * 2.5 + i * TAU / 3.0
+						entities.draw_circle(oc + Vector2(cos(a) * 20.0, sin(a) * 7.0), 2.5, Color(col.lightened(0.5), 0.9))
+					Gfx.draw_sphere(entities, oc, 11.0, col)
 				"K":
 					var on := checkpoint_cell == Vector2i(x, y)
 					var flag := Color("#3ddc6b") if on else Color("#b8bcc6")
+					var lift := 1.0 if not on else ease(clampf(flag_t / 0.5, 0.0, 1.0), 0.4)
+					var top := c + Vector2(-9, 20 - 40.0 * (lift if on else 1.0))
 					entities.draw_line(c + Vector2(-9, 20), c + Vector2(-9, -22), Color("#eceff4"), 4.0)
 					Gfx.draw_sphere(entities, c + Vector2(-9, -23), 4.0, Style.ACCENT)
 					var fpts := PackedVector2Array()
 					for k in 6:  # lobogó zászló
-						fpts.append(c + Vector2(-7 + k * 5, -20 + sin(t * 6.0 - k * 0.8) * 2.0 * k / 5.0))
+						fpts.append(top + Vector2(2 + k * 5, 2 + sin(t * 6.0 - k * 0.8) * 2.0 * k / 5.0))
 					for k in range(5, -1, -1):
-						fpts.append(c + Vector2(-7 + k * 5, -6 + sin(t * 6.0 - k * 0.8) * 2.0 * k / 5.0))
+						fpts.append(top + Vector2(2 + k * 5, 16 + sin(t * 6.0 - k * 0.8) * 2.0 * k / 5.0))
 					entities.draw_colored_polygon(fpts, flag)
 				"X":
 					var pc := c + Vector2(0, -T * 0.5)
-					Gfx.draw_glow(entities, pc, 60.0, Color(0.55, 0.4, 1.0, 0.7))
-					entities.draw_circle(pc, 24.0, Color("#2a1660"))
+					Gfx.draw_glow(entities, pc, 64.0 + sin(t * 3.0) * 6.0, Color(0.55, 0.4, 1.0, 0.7))
+					entities.draw_circle(pc, 25.0, Color("#2a1660"))
 					for i in 3:
 						var a := t * 2.0 + i * TAU / 3.0
 						entities.draw_arc(pc, 26.0 - i * 6.0, a, a + 2.4, 16, Color("#a98bff").lightened(i * 0.15), 5.0, true)
+					for k in 10:  # befelé örvénylő szikrák
+						var ph := fmod(t * 0.8 + k * 0.1, 1.0)
+						var a := k * 2.4 + ph * 5.0
+						entities.draw_circle(pc + Vector2.from_angle(a) * (44.0 * (1.0 - ph)), 2.5 * (1.0 - ph) + 0.5, Color(0.85, 0.8, 1.0, ph))
+				"J":
+					var tl := Vector2(x * T, y * T)
+					var since: float = springs.get(Vector2i(x, y), 9.0)
+					var comp := exp(-since * 6.0) * sin(since * 30.0) * 8.0  # rugózó összenyomódás
+					var top_y := tl.y + T - 30.0 + comp
+					entities.draw_style_box(Style.box(Color("#3d4250"), 3, 2), Rect2(tl + Vector2(4, T - 7), Vector2(T - 8, 7)))
+					var coil := PackedVector2Array()
+					for k in 5:
+						coil.append(Vector2(tl.x + (10.0 if k % 2 == 0 else 30.0), lerpf(tl.y + T - 7, top_y + 9, k / 4.0)))
+					entities.draw_polyline(coil, Color("#c9ced8"), 4.0, true)
+					entities.draw_style_box(Style.box(Color("#ff5a4f"), 4, 3), Rect2(Vector2(tl.x + 3, top_y), Vector2(T - 6, 9)))
 	for e: Dictionary in enemies:
-		if not e.alive:
+		var sq: float = e.get("squish", 0.0)
+		if not e.alive and sq <= 0.0:
 			continue
+		if not e.alive:  # kilapult, földön
+			entities.draw_set_transform(e.pos + Vector2(0, ENEMY_R * 0.6), 0.0, Vector2(1.4, 0.35))
+			Gfx.draw_sphere(entities, Vector2.ZERO, ENEMY_R, Color("#9b4fd0"))
+			entities.draw_line(Vector2(-8, -4), Vector2(-2, 2), Color.BLACK, 3.0)
+			entities.draw_line(Vector2(-8, 2), Vector2(-2, -4), Color.BLACK, 3.0)
+			entities.draw_line(Vector2(2, -4), Vector2(8, 2), Color.BLACK, 3.0)
+			entities.draw_line(Vector2(2, 2), Vector2(8, -4), Color.BLACK, 3.0)
+			entities.draw_set_transform(Vector2.ZERO)
+			continue
+		var ep: Vector2 = e.pos + Vector2(0, -absf(sin(t * 9.0 + e.pos.x * 0.05)) * 3.0)  # kis ugrálás járás közben
+		var spin: float = e.pos.x / ENEMY_R  # gurul: a tüskék forognak
 		for i in 8:
-			var a := i * TAU / 8.0 + t
-			entities.draw_colored_polygon(PackedVector2Array([e.pos + Vector2.from_angle(a - 0.28) * ENEMY_R, e.pos + Vector2.from_angle(a) * (ENEMY_R + 8), e.pos + Vector2.from_angle(a + 0.28) * ENEMY_R]), Color("#4a1f66"))
-		Gfx.draw_sphere(entities, e.pos, ENEMY_R, Color("#9b4fd0"))
+			var a := i * TAU / 8.0 + spin
+			entities.draw_colored_polygon(PackedVector2Array([ep + Vector2.from_angle(a - 0.28) * ENEMY_R, ep + Vector2.from_angle(a) * (ENEMY_R + 8), ep + Vector2.from_angle(a + 0.28) * ENEMY_R]), Color("#4a1f66"))
+		Gfx.draw_sphere(entities, ep, ENEMY_R, Color("#9b4fd0"))
+		var blink := fmod(t + e.pos.y * 0.37, 3.3) < 0.12
 		for side in [-1.0, 1.0]:
-			var ep: Vector2 = e.pos + Vector2(e.dir * 5 + side * 4.5, -3)
-			entities.draw_circle(ep, 4.0, Color.WHITE)
-			entities.draw_circle(ep + Vector2(e.dir * 1.5, 0.5), 2.0, Color("#1a0a24"))
-	for f: Dictionary in fx:
-		var a: float = 1.0 - f.t / 0.6
-		Gfx.draw_glow(entities, f.pos, 20.0 + f.t * 80.0, Color(f.color, a * 0.6))
-		for k in 6:
-			entities.draw_circle(f.pos + Vector2.from_angle(k * TAU / 6.0) * (8.0 + f.t * 90.0), 4.0 * a, Color(f.color.lightened(0.4), a))
+			var eye: Vector2 = ep + Vector2(e.dir * 5 + side * 4.5, -3)
+			if blink:
+				entities.draw_line(eye + Vector2(-3.5, 0), eye + Vector2(3.5, 0), Color("#1a0a24"), 2.0)
+			else:
+				entities.draw_circle(eye, 4.0, Color.WHITE)
+				entities.draw_circle(eye + Vector2(e.dir * 1.5, 0.5), 2.0, Color("#1a0a24"))
+			# mérges szemöldök
+			entities.draw_line(eye + Vector2(-4, -6 - side * e.dir * 1.5), eye + Vector2(4, -6 + side * e.dir * 1.5), Color("#2a0f3a"), 2.5)
+	parts.draw(entities)
 	if water:
 		water.queue_redraw()
+
+
+func _draw_decor(d: Dictionary, t: float) -> void:
+	var p: Vector2 = d.pos
+	var sd: int = d.seed
+	var sway := sin(t * 2.0 + p.x * 0.05) * 3.0
+	match d.kind:
+		"tuft":
+			for k in 4:
+				var bx := p.x - 6 + k * 4
+				var hgt := 9.0 + (sd >> k) % 6
+				entities.draw_colored_polygon(PackedVector2Array([Vector2(bx - 2, p.y + 2), Vector2(bx + sway * hgt / 12.0 + (k - 1.5) * 2.0, p.y - hgt), Vector2(bx + 2, p.y + 2)]), Color("#4fb83a").lightened(k * 0.06))
+		"flower":
+			var top := p + Vector2(sway, -16)
+			entities.draw_line(p + Vector2(0, 2), top, Color("#3f9c32"), 2.0)
+			var pc: Color = [Color("#ff6fa5"), Color("#ffd23f"), Color("#ffffff"), Color("#7fb2ff")][sd % 4]
+			for k in 5:
+				entities.draw_circle(top + Vector2.from_angle(k * TAU / 5.0 + t * 0.3) * 4.0, 3.2, pc)
+			entities.draw_circle(top, 2.5, Color("#ffb020"))
+		"rock":
+			entities.draw_set_transform(p + Vector2(0, -3), 0.0, Vector2(1.3, 0.8))
+			Gfx.draw_sphere(entities, Vector2.ZERO, 7.0, Color("#9aa0aa"), 0.4)
+			entities.draw_set_transform(Vector2.ZERO)
+		"bush":
+			for k in 3:
+				Gfx.draw_sphere(entities, p + Vector2(-9 + k * 9, -8 - (4.0 if k == 1 else 0.0)), 9.0, Color("#3fa83a"), 0.3)
+			entities.draw_circle(p + Vector2(-3, -12), 2.0, Color("#ff4d5e"))
+			entities.draw_circle(p + Vector2(6, -9), 2.0, Color("#ff4d5e"))
+		"shroom":
+			entities.draw_rect(Rect2(p + Vector2(-2, -9), Vector2(4, 10)), Color("#f2e6cf"))
+			entities.draw_colored_polygon(PackedVector2Array([p + Vector2(-8, -8), p + Vector2(0, -16), p + Vector2(8, -8)]), Color("#e8352c"))
+			entities.draw_circle(p + Vector2(-2, -11), 1.5, Color.WHITE)
+			entities.draw_circle(p + Vector2(3, -10), 1.2, Color.WHITE)

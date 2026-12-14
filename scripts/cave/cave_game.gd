@@ -17,7 +17,12 @@ var controls: TouchControls
 var anim_from := Vector2i.ZERO  # a játékos rajzolt lépésének kezdete
 var anim_to := Vector2i.ZERO
 var anim_t := 1.0
-var fx: Array = []  # {pos, color, t}
+var parts := Particles.new()
+var walk := 0.0  # járás-animáció fázisa
+var last_f := 1.0  # utolsó vízszintes nézési irány
+var torches: Array = []  # {pos, light}
+var motes: Array = []  # lebegő porszemek (a lámpa fényében látszanak)
+var ember_t := 0.0
 var msg_t := 0.0
 
 var ui := CanvasLayer.new()
@@ -117,13 +122,15 @@ func _start(rows: Array, meta: Dictionary, title: String) -> void:
 	level_name = title
 	_load_model(rows, meta)
 	model.event.connect(_on_event)
-	fx.clear()
+	parts.list.clear()
+	_build_ambience()
 	msg.text = ""
 	state = State.PLAY
 	_update_hud()
 
 
 func _load_model(rows: Array, meta: Dictionary) -> void:
+	_clear_ambience()
 	model = CaveModel.new()
 	model.load_level(rows, meta)
 	anim_from = model.player
@@ -250,15 +257,29 @@ func _process(delta: float) -> void:
 		if v.length() > 0.3:
 			held = Vector2i(signi(roundi(v.x)), 0) if absf(v.x) >= absf(v.y) else Vector2i(0, signi(roundi(v.y)))
 		step(delta, held, Input.is_action_just_pressed("action_a"), Input.is_action_just_pressed("action_b"))
-	for f in fx:
-		f.t += delta
-	fx = fx.filter(func(f: Dictionary) -> bool: return f.t < 0.5)
+	parts.update(delta)
+	if anim_t < 1.0:
+		walk += delta * 14.0
+	if model and model.facing.x != 0:
+		last_f = float(model.facing.x)
+	for tq: Dictionary in torches:
+		tq.light.energy = 0.75 + sin(Time.get_ticks_msec() / 90.0 + tq.pos.x) * 0.08 + randf() * 0.05
+	ember_t -= delta
+	if ember_t <= 0.0 and model and state == State.PLAY:
+		ember_t = 0.12
+		for y in model.h:  # parázs az égő tüzekből
+			for x in model.w:
+				var c := Vector2i(x, y)
+				if model.terrain_at(c) == "f" and model.fire_active(c) and randf() < 0.5:
+					parts.burst((Vector2(c) + Vector2(0.5, 0.6)) * T, 1, Color("#ffb040"), 40.0, 0.8, 3.0, -160.0, Particles.Kind.DOT, -PI / 2, 1.2)
 	msg_t -= delta
 	if msg_t <= 0.0:
 		msg.text = ""
 	var lit := model != null and state != State.EDIT and state != State.SELECT
 	dark.visible = lit
 	lamp.visible = lit
+	for tq: Dictionary in torches:
+		tq.light.visible = lit
 	if lit:
 		lamp.position = player_pos()
 		lamp.energy = 0.9 + sin(Time.get_ticks_msec() / 130.0) * 0.03
@@ -289,19 +310,24 @@ func _on_event(kind: String, c: Vector2i) -> void:
 	match kind:
 		"dig":
 			Audio.play_sfx(snd.dig)
+			parts.burst(p, 8, Color("#4fa13f"), 180.0, 0.6, 9.0, 300.0, Particles.Kind.CHIP)
 		"push":
 			Audio.play_sfx(snd.push)
 		"land":
 			Audio.play_sfx(snd.land)
+			parts.burst(p + Vector2(0, T * 0.4), 6, Color(0.8, 0.72, 0.6, 0.7), 90.0, 0.5, 7.0, -40.0, Particles.Kind.DOT, -PI / 2, PI)
 		"get_v":
 			Audio.play_sfx(snd.gem)
-			fx.append({"pos": p, "color": Color("#b45cff"), "t": 0.0})
+			parts.burst(p, 10, Color("#d9a6ff"), 240.0, 0.5, 6.0, 0.0, Particles.Kind.SPARK)
+			parts.text(p + Vector2(0, -14), "+1", Color("#e0b8ff"), 26.0)
 		"get_r":
 			Audio.play_sfx(snd.red)
-			fx.append({"pos": p, "color": Color("#ff3b4a"), "t": 0.0})
+			parts.burst(p, 16, Color("#ff9aa5"), 300.0, 0.7, 7.0, 0.0, Particles.Kind.SPARK)
+			parts.ring(p, Color("#ff5a6a"), 70.0, 0.45)
 			_say("Piros gyémánt!")
 		"get_g", "get_i", "get_h", "get_+", "chest":
 			Audio.play_sfx(snd.item)
+			parts.burst(p, 8, Color("#fff0a0"), 200.0, 0.5, 5.0, 0.0, Particles.Kind.SPARK)
 			if kind == "get_+":
 				_say("Extra élet!")
 		"get_H":
@@ -309,6 +335,7 @@ func _on_event(kind: String, c: Vector2i) -> void:
 			_say("Kalapács! Az A gombbal ütsz")
 		"door":
 			Audio.play_sfx(snd.door)
+			parts.burst(p, 8, Color("#e0c070"), 200.0, 0.6, 8.0, 500.0, Particles.Kind.CHIP)
 		"locked":
 			Audio.play_sfx(snd.deny)
 			_say("Ehhez kulcs kell")
@@ -318,18 +345,24 @@ func _on_event(kind: String, c: Vector2i) -> void:
 		"checkpoint":
 			Audio.play_sfx(snd.check)
 			_say("Ellenőrzőpont")
+			parts.burst(p, 10, Color("#7dff9a"), 200.0, 0.6, 5.0, 0.0, Particles.Kind.SPARK)
 		"gate":
 			Audio.play_sfx(snd.door)
 		"swing":
 			Audio.play_sfx(snd.swing)
+			parts.burst(p, 4, Color(1, 1, 0.8, 0.8), 160.0, 0.25, 4.0, 0.0, Particles.Kind.SPARK)
 		"kill", "break":
 			Audio.play_sfx(snd[kind])
-			fx.append({"pos": p, "color": Color("#e0d0b0"), "t": 0.0})
+			var chip := Color("#6b7080") if kind == "break" else Color("#6fd44a")
+			parts.burst(p, 12, chip, 320.0, 0.7, 9.0, 700.0, Particles.Kind.CHIP)
+			parts.burst(p, 5, Color(0.85, 0.8, 0.7, 0.6), 100.0, 0.6, 12.0)
 		"hurt":
 			Audio.play_sfx(snd.hurt)
+			parts.ring(p, Color("#ff4040"), 40.0, 0.3)
 		"die_crush", "die_hurt", "return":
 			Audio.play_sfx(snd.die)
-			fx.append({"pos": p, "color": Color("#ff8a2a"), "t": 0.0})
+			parts.burst(p, 14, Color("#ff8a2a"), 300.0, 0.7, 6.0, 0.0, Particles.Kind.SPARK)
+			parts.burst(p, 8, Color(0.8, 0.8, 0.8, 0.6), 120.0, 0.7, 12.0)
 
 
 func _say(text: String) -> void:
@@ -387,6 +420,8 @@ func _draw_world() -> void:
 	for y in m.h:
 		for x in m.w:
 			_draw_terrain(Vector2i(x, y))
+	for tq: Dictionary in torches:
+		_draw_torch(tq.pos)
 	var frac := m.tick_acc / CaveModel.TICK
 	for i in m.objects.size():
 		var o: String = m.objects[i]
@@ -402,11 +437,52 @@ func _draw_world() -> void:
 			_draw_enemy(e, (Vector2(e.from).lerp(Vector2(e.cell), k) + Vector2(0.5, 0.5)) * T)
 	if m.state == "play" and (m.invuln <= 0.0 or fmod(m.invuln, 0.2) < 0.12):
 		_draw_player(player_pos())
-	for f in fx:
-		var a: float = 1.0 - f.t / 0.5
-		Gfx.draw_glow(world, f.pos, 20.0 + f.t * 90.0, Color(f.color, a * 0.7))
-		for k in 6:
-			Gfx.draw_sparkle(world, f.pos + Vector2.from_angle(k * TAU / 6.0 + 0.4) * (6.0 + f.t * 80.0), 4.0 * a, Color(f.color.lightened(0.5), a))
+	var tm := Time.get_ticks_msec() / 1000.0
+	for mo: Vector2 in motes:  # porszemek lassú lebegése
+		var mp := mo + Vector2(sin(tm * 0.4 + mo.y) * 14.0, fmod(tm * 6.0 + mo.x, 40.0) - 20.0)
+		world.draw_circle(mp, 1.6, Color(1, 0.95, 0.8, 0.35))
+	parts.draw(world)
+
+
+func _clear_ambience() -> void:
+	for tq: Dictionary in torches:
+		tq.light.queue_free()
+	torches.clear()
+	motes.clear()
+
+
+## Fáklyák a falakon (legfeljebb 4, fénnyel) és lebegő porszemek. Determinisztikus elhelyezés.
+func _build_ambience() -> void:
+	_clear_ambience()
+	var m := model
+	for y in range(1, m.h - 1):
+		for x in range(1, m.w - 1):
+			var c := Vector2i(x, y)
+			if torches.size() >= 4 or m.terrain_at(c) != "#" or _is_wall(m.terrain_at(c + Vector2i.DOWN)):
+				continue
+			if (x * 7 + y * 13) % 9 != 0:
+				continue
+			var far := true
+			for tq: Dictionary in torches:
+				far = far and tq.pos.distance_to(Vector2(c) * T) > T * 5.0
+			if not far:
+				continue
+			var pos := Vector2(c) * T + Vector2(T * 0.5, T * 0.55)
+			var l := PointLight2D.new()
+			l.texture = lamp.texture
+			l.texture_scale = 2.6
+			l.color = Color(1.0, 0.6, 0.25)
+			l.position = pos
+			world.add_child(l)
+			torches.append({"pos": pos, "light": l})
+	var rng := RandomNumberGenerator.new()
+	rng.seed = m.w * 31 + m.h
+	for i in 40:
+		motes.append(Vector2(rng.randf_range(0, m.w * T), rng.randf_range(0, m.h * T)))
+
+
+func _is_wall(t: String) -> bool:
+	return t == "#" or t == "%"
 
 
 func _wall_tex(c: Vector2i) -> Texture2D:
@@ -422,15 +498,31 @@ func _draw_terrain(c: Vector2i) -> void:
 	if t != "#" and t != "%":
 		world.draw_texture_rect(Gfx.tile(Color("#3a2c22"), int(T), 0.25, 21, 0.0, 0.07), r, false)
 		var above := m.terrain_at(c + Vector2i.UP)
-		if above == "#" or above == "%":  # a fal vet árnyékot a padlóra
+		var hs := hash(c + Vector2i(17, 3)) % 97
+		if above == "#" or above == "%":  # a fal vet árnyékot a padlóra, néha cseppkő lóg róla
 			world.draw_rect(Rect2(tl, Vector2(T, 10)), Color(0, 0, 0, 0.35))
 			world.draw_rect(Rect2(tl, Vector2(T, 5)), Color(0, 0, 0, 0.25))
+			if hs % 3 == 0:
+				var sx := tl.x + 8 + hs % 26
+				world.draw_colored_polygon(PackedVector2Array([Vector2(sx, tl.y), Vector2(sx + 5, tl.y + 9 + hs % 7), Vector2(sx + 10, tl.y)]), Color("#4a4e5a"))
+				world.draw_colored_polygon(PackedVector2Array([Vector2(sx + 12, tl.y), Vector2(sx + 15, tl.y + 6), Vector2(sx + 18, tl.y)]), Color("#4a4e5a"))
+		elif t == "." and hs % 11 == 0:  # apró kavicsok a padlón
+			world.draw_circle(tl + Vector2(10 + hs % 25, 30 + hs % 12), 2.5, Color("#5a4838"))
+			world.draw_circle(tl + Vector2(16 + hs % 20, 36), 1.8, Color("#5a4838"))
 	match t:
 		"#", "%":
 			world.draw_texture_rect(_wall_tex(c), r, false)
 			var below := m.terrain_at(c + Vector2i.DOWN)
 			if below != "#" and below != "%":
 				world.draw_rect(Rect2(tl + Vector2(0, T - 6), Vector2(T, 6)), Color(0, 0, 0, 0.35))
+				var hc := hash(c) % 100
+				if t == "#" and hc < 9:  # ritkán kristálycsoport a fal tövében
+					var cc: Color = [Color("#6fe3ff"), Color("#c38bff"), Color("#7dffb0")][hc % 3]
+					var bx := tl.x + 10 + hc % 20
+					for k in 3:
+						var tip := Vector2(bx + k * 7 - 4 + (k - 1) * 3, tl.y + T - 14 - (8.0 if k == 1 else 0.0))
+						world.draw_colored_polygon(PackedVector2Array([Vector2(bx + k * 7 - 7, tl.y + T - 4), tip, Vector2(bx + k * 7, tl.y + T - 4)]), cc.darkened(0.15 * k))
+						world.draw_line(Vector2(bx + k * 7 - 5, tl.y + T - 6), tip, Color(1, 1, 1, 0.5), 1.0)
 			if t == "%":
 				var crack := Color("#121317")
 				world.draw_polyline([tl + Vector2(10, 6), tl + Vector2(22, 20), tl + Vector2(16, 30), tl + Vector2(30, 42)], crack, 3.0, true)
@@ -504,7 +596,10 @@ func _draw_object(o: String, p: Vector2) -> void:
 		"O":
 			world.draw_circle(p + Vector2(2, 5), T * 0.44, Color(0, 0, 0, 0.3))
 			Gfx.draw_sphere(world, p, T * 0.45, Color("#9a9286"), 0.35)
-			world.draw_polyline([p + Vector2(4, -14), p + Vector2(8, -4), p + Vector2(2, 4)], Color(0, 0, 0, 0.3), 2.0, true)
+			var rot := Transform2D(p.x / (T * 0.45), p)  # gurulás: a minta a vízszintes helyzettel forog
+			world.draw_polyline(rot * PackedVector2Array([Vector2(4, -14), Vector2(8, -4), Vector2(2, 4)]), Color(0, 0, 0, 0.3), 2.0, true)
+			world.draw_circle(rot * Vector2(-8, 6), 3.0, Color(0, 0, 0, 0.18))
+			world.draw_circle(rot * Vector2(-3, -9), 2.0, Color(0, 0, 0, 0.18))
 		"v", "r":
 			var col := Color("#a64dff") if o == "v" else Color("#ff2d40")
 			var t := model.time + p.x * 0.01
@@ -542,44 +637,97 @@ func _draw_object(o: String, p: Vector2) -> void:
 			world.draw_circle(p + Vector2(-8, -5), 3.0, Color(1, 1, 1, 0.6))
 
 
+func _draw_torch(p: Vector2) -> void:
+	var t := Time.get_ticks_msec() / 1000.0
+	world.draw_rect(Rect2(p + Vector2(-6, 2), Vector2(12, 4)), Color("#3a3a40"))
+	world.draw_line(p + Vector2(0, 12), p + Vector2(0, -4), Color("#6b4a2b"), 5.0)
+	Gfx.draw_glow(world, p + Vector2(0, -10), 30.0, Color(1, 0.6, 0.2, 0.6))
+	var fl := sin(t * 17.0 + p.x) * 2.0
+	world.draw_colored_polygon(PackedVector2Array([p + Vector2(-6, -4), p + Vector2(fl, -22), p + Vector2(6, -4)]), Color("#ff6a1a"))
+	world.draw_colored_polygon(PackedVector2Array([p + Vector2(-3, -4), p + Vector2(-fl * 0.5, -14), p + Vector2(3, -4)]), Color("#ffe080"))
+
+
 func _draw_enemy(e: Dictionary, p: Vector2) -> void:
+	var tm := model.time
 	if e.kind == "S":
-		var dx: float = e.dir.x
-		for k in range(3, -1, -1):
-			var sp := p + Vector2(-dx * (k * 8 - 8), 10 + sin(model.time * 8.0 + k) * 3.0)
-			Gfx.draw_sphere(world, sp, 8.0 - k, Color("#5fbf3a"), 0.5)
-		Gfx.draw_sphere(world, p + Vector2(dx * 10, 4), 10.0, Color("#6fd44a"), 0.6)
-		world.draw_circle(p + Vector2(dx * 14, 0), 3.0, Color.WHITE)
-		world.draw_circle(p + Vector2(dx * 15, 0), 1.6, Color.BLACK)
-		world.draw_line(p + Vector2(dx * 19, 7), p + Vector2(dx * 25, 7 + sin(model.time * 12.0) * 2.0), Color("#ff3355"), 1.5)
+		var dx: float = e.dir.x if e.dir.x != 0 else 1.0
+		# kígyózó test: a farok felől a fej felé, szinuszos hullámmal, csíkos mintával
+		for k in range(5, -1, -1):
+			var sp := p + Vector2(-dx * (k * 7.0 - 6.0), 10.0 + sin(tm * 9.0 - k * 1.1) * 3.5)
+			Gfx.draw_sphere(world, sp, 8.5 - k * 0.9, Color("#5fbf3a") if k % 2 == 0 else Color("#e8c23a"), 0.5)
+		var hp := p + Vector2(dx * 10, 3 + sin(tm * 9.0 + 1.1) * 2.0)
+		Gfx.draw_sphere(world, hp, 10.0, Color("#6fd44a"), 0.6)
+		world.draw_circle(hp + Vector2(dx * 4, -4), 3.2, Color.WHITE)
+		world.draw_circle(hp + Vector2(dx * 5, -4), 1.7, Color.BLACK)
+		if fmod(tm, 1.2) < 0.35:  # nyelvöltögetés
+			var tip := hp + Vector2(dx * 18, 4)
+			world.draw_line(hp + Vector2(dx * 8, 4), tip, Color("#ff3355"), 1.8)
+			world.draw_line(tip, tip + Vector2(dx * 4, -3), Color("#ff3355"), 1.5)
+			world.draw_line(tip, tip + Vector2(dx * 4, 3), Color("#ff3355"), 1.5)
 	else:
-		world.draw_line(Vector2(p.x, floorf(p.y / T) * T - T * 2), p, Color("#d0d0d0", 0.5), 1.0)
+		var bob := sin(tm * 3.0) * 2.0
+		var bp := p + Vector2(0, bob)
+		world.draw_line(Vector2(p.x, floorf(p.y / T) * T - T * 2), bp, Color("#d0d0d0", 0.45), 1.0)
 		for k in 4:
 			var a := 0.5 + k * 0.7
-			var wig := sin(model.time * 10.0 + k) * 0.08
+			var wig := sin(tm * 10.0 + k * 1.7) * 0.12
 			for sgn in [-1.0, 1.0]:
-				var knee: Vector2 = p + Vector2(sgn * cos(a + wig), sin(a) * 0.3 - 0.6) * 15.0
-				world.draw_polyline(PackedVector2Array([p, knee, knee + Vector2(sgn * 6, 10)]), Color("#1d1424"), 3.0, true)
-		Gfx.draw_sphere(world, p, 12.0, Color("#4a3560"), 0.6)
-		world.draw_circle(p + Vector2(-4, -3), 2.5, Color("#ff3030"))
-		world.draw_circle(p + Vector2(4, -3), 2.5, Color("#ff3030"))
+				var knee: Vector2 = bp + Vector2(sgn * cos(a + wig * sgn), sin(a) * 0.3 - 0.6) * 16.0
+				world.draw_polyline(PackedVector2Array([bp, knee, knee + Vector2(sgn * 6, 11 + wig * 10.0)]), Color("#1d1424"), 3.0, true)
+		Gfx.draw_sphere(world, bp + Vector2(0, -6), 11.0, Color("#4a3560"), 0.6)  # potroh
+		Gfx.draw_sphere(world, bp + Vector2(0, 5), 8.0, Color("#3a2850"), 0.5)  # fej
+		world.draw_line(bp + Vector2(-4, -10), bp + Vector2(0, -2), Color("#ff3a5a", 0.6), 2.0)  # mintázat
+		world.draw_line(bp + Vector2(4, -10), bp + Vector2(0, -2), Color("#ff3a5a", 0.6), 2.0)
+		for ex in [-4.0, -1.5, 1.5, 4.0]:
+			world.draw_circle(bp + Vector2(ex, 4 - absf(ex) * 0.3), 1.6, Color("#ff3030"))
+		world.draw_line(bp + Vector2(-2, 11), bp + Vector2(-3, 15), Color("#e8e0d0"), 1.5)  # csáprágók
+		world.draw_line(bp + Vector2(2, 11), bp + Vector2(3, 15), Color("#e8e0d0"), 1.5)
 
 
-## Saját bányász figura: narancs overall, sárga sisak lámpával.
+## Saját bányász figura: narancs overall, sárga sisak lámpával; jár, pislog, kalapáccsal üt.
 func _draw_player(p: Vector2) -> void:
-	var f := float(model.facing.x) if model.facing.x != 0 else 1.0
+	var f := last_f
+	var moving := anim_t < 1.0
+	var tm := model.time
+	var swing := sin(walk) if moving else 0.0
+	var bob := (-absf(sin(walk)) * 3.0) if moving else sin(tm * 2.2) * 0.8  # lépés / légzés
+	var hurt := model.invuln > 0.0
+	world.draw_set_transform(Vector2.ZERO)
 	world.draw_circle(p + Vector2(0, 22), 12.0, Color(0, 0, 0, 0.25))
-	world.draw_style_box(Style.box(Color("#3a3a46"), 3, 0), Rect2(p + Vector2(-9, 8), Vector2(7, 14)))
-	world.draw_style_box(Style.box(Color("#3a3a46"), 3, 0), Rect2(p + Vector2(2, 8), Vector2(7, 14)))
-	world.draw_style_box(Style.box(Color("#e8741e"), 6, 3), Rect2(p + Vector2(-11, -6), Vector2(22, 18)))
-	world.draw_rect(Rect2(p + Vector2(-6, -2), Vector2(12, 7)), Color("#c95f12"))
-	Gfx.draw_sphere(world, p + Vector2(0, -12), 9.0, Color("#f2c49a"), 0.3)
-	world.draw_circle(p + Vector2(f * 4, -13), 1.8, Color.BLACK)
-	world.draw_colored_polygon(PackedVector2Array([p + Vector2(-11, -14), p + Vector2(-9, -22), p + Vector2(-4, -25), p + Vector2(4, -25), p + Vector2(9, -22), p + Vector2(11, -14)]), Color("#f5d020"))
-	world.draw_rect(Rect2(p + Vector2(-12, -15), Vector2(24, 3)), Color("#d4ab10"))
-	Gfx.draw_glow(world, p + Vector2(f * 10, -19), 14.0, Color(1, 1, 0.8, 0.8))
-	world.draw_circle(p + Vector2(f * 10, -19), 3.5, Color("#fffbe0"))
-	if model.has_hammer and model.hammer_cd > 0.0:
-		var hp := p + Vector2(model.facing) * T * 0.55
-		world.draw_line(p, hp, Color("#8b6a45"), 4.0)
-		Gfx.draw_sphere(world, hp, 7.0, Color("#9aa3ad"))
+	var q := p + Vector2(0, bob)
+	# lábak (felváltva lépnek)
+	world.draw_style_box(Style.box(Color("#3a3a46"), 3, 0), Rect2(q + Vector2(-9 + swing * 3.0 * f, 8 - maxf(0.0, swing) * 3.0), Vector2(7, 14)))
+	world.draw_style_box(Style.box(Color("#3a3a46"), 3, 0), Rect2(q + Vector2(2 - swing * 3.0 * f, 8 - maxf(0.0, -swing) * 3.0), Vector2(7, 14)))
+	world.draw_rect(Rect2(q + Vector2(-10 + swing * 3.0 * f, 19 - maxf(0.0, swing) * 3.0), Vector2(9, 4)), Color("#5a3a22"))
+	world.draw_rect(Rect2(q + Vector2(1 - swing * 3.0 * f, 19 - maxf(0.0, -swing) * 3.0), Vector2(9, 4)), Color("#5a3a22"))
+	# test, kezek
+	var body := Color("#ff4040") if hurt and fmod(model.invuln, 0.2) < 0.1 else Color("#e8741e")
+	world.draw_style_box(Style.box(body, 6, 3), Rect2(q + Vector2(-11, -6), Vector2(22, 18)))
+	world.draw_rect(Rect2(q + Vector2(-6, -2), Vector2(12, 7)), body.darkened(0.15))
+	world.draw_circle(q + Vector2(-f * 12, 4 - swing * 3.0), 3.5, Color("#f2c49a"))
+	var hand := q + Vector2(f * 12, 4 + swing * 3.0)
+	# fej, szem (pislog), sisak lámpával
+	Gfx.draw_sphere(world, q + Vector2(0, -12), 9.0, Color("#f2c49a"), 0.3)
+	if fmod(tm + 0.7, 3.4) < 0.12:
+		world.draw_line(q + Vector2(f * 3, -13), q + Vector2(f * 6, -13), Color.BLACK, 1.5)
+	else:
+		world.draw_circle(q + Vector2(f * 4.5, -13), 1.8, Color.BLACK)
+	world.draw_line(q + Vector2(f * 1, -8), q + Vector2(f * 6, -8.5), Color("#a0603a"), 1.5)  # mosoly
+	world.draw_colored_polygon(PackedVector2Array([q + Vector2(-11, -14), q + Vector2(-9, -22), q + Vector2(-4, -25), q + Vector2(4, -25), q + Vector2(9, -22), q + Vector2(11, -14)]), Color("#f5d020"))
+	world.draw_rect(Rect2(q + Vector2(-12, -15), Vector2(24, 3)), Color("#d4ab10"))
+	Gfx.draw_glow(world, q + Vector2(f * 10, -19), 14.0, Color(1, 1, 0.8, 0.8))
+	world.draw_circle(q + Vector2(f * 10, -19), 3.5, Color("#fffbe0"))
+	if model.has_hammer:
+		var dirv := Vector2(model.facing) if model.facing != Vector2i.ZERO else Vector2(f, 0)
+		var ang := dirv.angle()
+		if model.hammer_cd > 0.0:  # suhintás: ív a nézési irány körül
+			var k := 1.0 - model.hammer_cd / 0.3
+			ang += lerpf(-1.3, 0.6, ease(k, 0.5))
+			world.draw_arc(q, T * 0.55, dirv.angle() - 1.3, ang, 12, Color(1, 1, 1, 0.35 * (1.0 - k)), 6.0, true)
+		else:
+			ang = -PI / 2 - f * 0.9  # nyugalomban a vállon
+		var hp := q + Vector2.from_angle(ang) * T * 0.5
+		world.draw_line(hand if model.hammer_cd > 0.0 else q, hp, Color("#8b6a45"), 4.0)
+		world.draw_set_transform(hp, ang + PI / 2)
+		world.draw_style_box(Style.box(Color("#9aa3ad"), 3, 2), Rect2(-9, -5, 18, 9))
+		world.draw_set_transform(Vector2.ZERO)
