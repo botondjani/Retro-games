@@ -1,7 +1,7 @@
 extends Control
 ## Főmenü: szintwave háttér, illusztrált játékkártyák és hangbeállítások. A felület kódból épül.
 
-const VERSION := "v0.9.0"
+const VERSION := "v0.10.0"
 
 var _bg: ColorRect
 
@@ -61,6 +61,12 @@ func _ready() -> void:
 	ver.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	ver.position -= Vector2(100, 40)
 	add_child(ver)
+	if Router.crash_report != "" and DisplayServer.get_name() != "headless":
+		var rep := Router.crash_report
+		Router.crash_report = ""
+		var holder := []  # a gomb a később létrejövő panelt zárja be
+		holder.append(GamePanel.make(self, "Hibajelentés", "Legutóbb a játék váratlanul leállt.\nKészíts erről képernyőképet, és küldd el:\n\n" + rep,
+			[["Rendben", func() -> void: holder[0].queue_free()]]))
 
 
 func _card(g: Dictionary) -> Button:

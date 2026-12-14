@@ -1,4 +1,5 @@
 shader_type canvas_item;
+uniform vec2 size = vec2(1280.0, 720.0);
 // Kincsbarlang háttér: sötét, egymásba illő kőtömbök (Voronoi) a pálya körül, szélein sötétedve.
 
 vec2 h2(vec2 p) {
@@ -6,7 +7,7 @@ vec2 h2(vec2 p) {
 }
 
 void fragment() {
-	vec2 p = FRAGCOORD.xy / 64.0;
+	vec2 p = UV * size / 64.0;
 	vec2 ip = floor(p);
 	vec2 fp = fract(p);
 	float d1 = 8.0;
@@ -30,7 +31,7 @@ void fragment() {
 	float shade = 0.7 + 0.6 * h2(id).x;
 	vec3 stone = vec3(0.095, 0.078, 0.065) * shade * (0.85 + 0.15 * (1.0 - fp.y));
 	vec3 col = mix(vec3(0.03, 0.024, 0.02), stone, edge);
-	vec2 v = (SCREEN_UV - 0.5) * vec2(1.1, 1.3);
+	vec2 v = (UV - 0.5) * vec2(1.1, 1.3);
 	col *= clamp(1.05 - dot(v, v) * 1.6, 0.3, 1.0);
 	COLOR = vec4(col, 1.0);
 }

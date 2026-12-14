@@ -117,6 +117,14 @@ func find_cell(g, ch: String) -> Vector2i:
 	return Vector2i(-1, -1)
 
 
+## Az oszlopban lefelé nincs se talaj, se víz a pálya aljáig.
+func _pit(g, x: int, y: int) -> bool:
+	for yy in range(y + 1, g.h):
+		if g.solid(x, yy) or g.cell(x, yy) == "W":
+			return false
+	return true
+
+
 ## Egyszerű bot: jobbra gurul, és ugrik fal, gödör, tüske vagy ellenség előtt.
 func ball_bot(g) -> Array:
 	var p: Vector2 = g.player.position
@@ -126,10 +134,11 @@ func ball_bot(g) -> Array:
 	var jump := false
 	if g.solid(c.x + 1, c.y) and front < 16.0:
 		jump = true
-	if g.player.is_on_floor() and not g.solid(c.x + 1, c.y + 1) and g.cell(c.x + 1, c.y + 1) != "W" and front < 12.0:
+	# feneketlen gödör előtt ugrik (lépcsőn, lejtőn, falról lefelé csak legurul)
+	if g.player.is_on_floor() and _pit(g, c.x + 1, c.y) and front < 12.0:
 		jump = true
 	for k in [1, 2]:
-		if g.cell(c.x + k, c.y) == "^" and (c.x + k) * BT - (p.x + r) < 34.0:
+		if g.cell(c.x + k, c.y) == "^" and (c.x + k) * BT - (p.x + r) < 16.0:  # az utolsó pillanatban
 			jump = true
 	for e: Dictionary in g.enemies:
 		if e.alive and e.pos.x > p.x and e.pos.x - p.x < 120.0 and absf(e.pos.y - p.y) < 30.0:
@@ -157,9 +166,9 @@ func test_ball_game(router: Node, save: Node) -> void:
 		g.step(1.0 / 60.0, 0.0, false)
 		top = minf(top, g.player.position.y)
 	var jh := y0 - top
-	check(jh > 130.0 and jh < 165.0, "normál ugrásmagasság ~3,8 csempe (%.0f px)" % jh)
+	check(jh > 115.0 and jh < 140.0, "normál ugrásmagasság ~3,2 csempe (%.0f px)" % jh)
 	ball_steps(g, 60, 1.0)
-	check(absf(g.player.velocity.x - 330.0) < 1.0, "gurulás végsebességre gyorsul")
+	check(absf(g.player.velocity.x - 255.0) < 1.0, "gurulás végsebességre gyorsul")
 
 	print("  formák és víz (2. pálya)")
 	g.start_level(1)

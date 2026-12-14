@@ -3,7 +3,7 @@ extends Node2D
 
 const T := BallLevels.TILE
 const SOLID := "#/\\C"
-const SPRING_V := 1150.0
+const SPRING_V := 1050.0
 const STOMP_V := 520.0
 const ENEMY_R := 15.0
 const ENEMY_SPEED := 70.0
@@ -38,27 +38,22 @@ var springs := {}  # Vector2i -> idő az utolsó rugózás óta (összenyomódá
 var flag_t := 9.0  # az ellenőrzőpont zászlajának felhúzása
 var was_water := false
 var look_x := 0.0
+var cam_y := 0.0  # a kamera függőleges célja: ugráskor nem mozdul, csak ha a labda kilép egy sávból
 var bubble_t := 0.0
 
 var ui := CanvasLayer.new()
 var hud := Label.new()
 var panel: Control
 var snd := {}
-var sky_mat := ShaderMaterial.new()
+var sky := Backdrop.new(preload("res://shaders/sky.gdshader"), 0.5, false)  # mozgó ég fél felbontásban
 
 
 func _ready() -> void:
 	Audio.play_song("ball")
-	var sky := CanvasLayer.new()
-	sky.layer = -1
-	var bg := ColorRect.new()
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	sky_mat.shader = load("res://shaders/sky.gdshader")
-	bg.material = sky_mat
-	bg.resized.connect(func() -> void: sky_mat.set_shader_parameter("size", bg.size))
-	sky.add_child(bg)
-	add_child(sky)
+	var back := CanvasLayer.new()
+	back.layer = -1
+	back.add_child(sky)
+	add_child(back)
 	controls = TouchControls.new()
 	controls.dpad = TouchControls.DPad.HORIZONTAL
 	controls.buttons = ["action_a"]
@@ -190,6 +185,7 @@ func start_level(idx: int) -> void:
 	camera.zoom = Vector2(1.2, 1.2)
 	world.add_child(camera)
 	look_x = 0.0
+	cam_y = start.y
 	camera.position = start
 	camera.make_current()
 	camera.reset_smoothing()
@@ -249,7 +245,7 @@ func _process(delta: float) -> void:
 	if entities:
 		entities.queue_redraw()
 	if camera:
-		sky_mat.set_shader_parameter("cam", camera.get_screen_center_position())
+		sky.mat.set_shader_parameter("cam", camera.get_screen_center_position())
 
 
 func step(delta: float, dir: float, jump: bool) -> void:
@@ -279,7 +275,12 @@ func step(delta: float, dir: float, jump: bool) -> void:
 		die()
 	# kamera: előrenéz a haladás irányába, hogy több látsszon abból, ami jön
 	look_x = move_toward(look_x, clampf(player.velocity.x * 0.35, -110.0, 110.0), 260.0 * delta)
-	camera.position = player.position + Vector2(look_x, -20.0)
+	# függőlegesen csak földön (vagy vízben) igazodik; ugrás közben áll, amíg a labda egy sávon belül marad
+	if player.is_on_floor() or player.in_water:
+		cam_y = player.position.y
+	else:
+		cam_y = clampf(cam_y, player.position.y - 70.0, player.position.y + 150.0)
+	camera.position = Vector2(player.position.x + look_x, cam_y - 20.0)
 	_update_hud()
 
 
@@ -402,6 +403,7 @@ func _respawn() -> void:
 	player.visible = true
 	camera.position = checkpoint
 	look_x = 0.0
+	cam_y = checkpoint.y
 	player.reset_physics_interpolation()
 	state = State.PLAY
 
@@ -419,6 +421,13 @@ func _win() -> void:
 		buttons.append(["Következő pálya", start_level.bind(level_idx + 1)])
 	buttons.append(["Pályaválasztó", show_select])
 	panel = GamePanel.make(ui, "Pálya teljesítve!", "Tojás: %d / %d   •   Idő: %d mp" % [collected.size(), eggs_total, int(level_time)], buttons)
+
+
+## Rövid állapotleírás az összeomlás-naplóhoz (Router).
+func diag() -> String:
+	if player == null or state == State.SELECT:
+		return "pályaválasztó"
+	return "%d. pálya · x=%d y=%d · forma %d · állapot %d · részecske %d" % [level_idx + 1, int(player.position.x / T), int(player.position.y / T), player.form, state, parts.list.size()]
 
 
 func on_back() -> bool:

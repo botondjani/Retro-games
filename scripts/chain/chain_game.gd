@@ -49,7 +49,7 @@ var _shot_exploded := false
 var ui := CanvasLayer.new()
 var panel: Control
 var snd := {}
-var bg := ColorRect.new()
+var bg := Backdrop.new(preload("res://shaders/stone_floor.gdshader"))  # álló: egyszer számolódik
 const TINTS := [Color("#a88a5c"), Color("#7f9a86"), Color("#9a7a8c"), Color("#7d8fa8"), Color("#a07a5a"), Color("#8c8aa0")]
 
 
@@ -64,11 +64,6 @@ func _ready() -> void:
 	var back := CanvasLayer.new()  # kőpadló háttér a játéktér mögött
 	back.layer = -1
 	add_child(back)
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	bg.material = ShaderMaterial.new()
-	bg.material.shader = load("res://shaders/stone_floor.gdshader")
-	bg.resized.connect(func() -> void: bg.material.set_shader_parameter("size", bg.size))
 	back.add_child(bg)
 	snd = {
 		"shoot": Synth.sfx("square", 520.0, 260.0, 0.07, 0.2), "hit": Synth.sfx("noise", 0.0, 0.0, 0.04, 0.2),
@@ -95,7 +90,7 @@ func _layout() -> void:
 func start_level(idx: int, keep_score := false) -> void:
 	level_idx = idx
 	level = levels[idx]
-	bg.material.set_shader_parameter("tint", TINTS[idx % TINTS.size()])
+	bg.set_param("tint", TINTS[idx % TINTS.size()])
 	curve = ChainLevels.curve_for(level.points)
 	path_pts = curve.get_baked_points()
 	_build_groove()
@@ -386,6 +381,13 @@ func _save_best() -> void:
 	var key := "best_%d" % level_idx
 	if score > int(Save.get_value("chain", key, 0)):
 		Save.set_value("chain", key, score)
+
+
+## Rövid állapotleírás az összeomlás-naplóhoz (Router).
+func diag() -> String:
+	if model == null or state == State.SELECT:
+		return "pályaválasztó"
+	return "%d. pálya · golyó %d · lövés %d · állapot %d · részecske %d" % [level_idx + 1, model.balls.size(), shots.size(), state, parts.list.size()]
 
 
 func on_back() -> bool:

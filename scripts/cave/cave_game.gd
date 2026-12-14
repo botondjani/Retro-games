@@ -44,14 +44,7 @@ func _ready() -> void:
 	Audio.play_song("cave")
 	var bgl := CanvasLayer.new()
 	bgl.layer = -1
-	var bg := ColorRect.new()
-	bg.color = Color("#14100c")
-	var rock := ShaderMaterial.new()  # kőfal a pálya körül a sima fekete helyett
-	rock.shader = preload("res://shaders/cave_rock.gdshader")
-	bg.material = rock
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE  # a szerkesztőben a rácsra koppintás jusson át
-	bgl.add_child(bg)
+	bgl.add_child(Backdrop.new(preload("res://shaders/cave_rock.gdshader")))  # kőfal a pálya körül (álló: egyszer számolódik)
 	add_child(bgl)
 	world.draw.connect(_draw_world)
 	add_child(world)

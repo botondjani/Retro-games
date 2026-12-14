@@ -10,9 +10,9 @@ signal landed(speed: float)  # földet ért (a függőleges sebességgel) – po
 ## r: sugár, grav: gravitáció, jump: ugrás kezdősebessége, speed: max. vízszintes sebesség,
 ## water: függőleges gyorsulás vízben (+ süllyed, - felhajt), sink: max. süllyedési sebesség.
 const STATS := {
-	Form.NORMAL: {"r": 18.0, "grav": 1900.0, "jump": 760.0, "speed": 330.0, "accel": 1500.0, "water": 300.0, "sink": 140.0, "stroke": 430.0},
-	Form.LIGHT: {"r": 23.0, "grav": 1100.0, "jump": 720.0, "speed": 290.0, "accel": 1100.0, "water": -1500.0, "sink": 0.0, "stroke": 0.0},
-	Form.HEAVY: {"r": 18.0, "grav": 2600.0, "jump": 600.0, "speed": 250.0, "accel": 900.0, "water": 1700.0, "sink": 420.0, "stroke": 250.0},
+	Form.NORMAL: {"r": 18.0, "grav": 1700.0, "jump": 660.0, "speed": 255.0, "accel": 1150.0, "water": 300.0, "sink": 140.0, "stroke": 430.0},
+	Form.LIGHT: {"r": 23.0, "grav": 1050.0, "jump": 650.0, "speed": 225.0, "accel": 900.0, "water": -1500.0, "sink": 0.0, "stroke": 0.0},
+	Form.HEAVY: {"r": 18.0, "grav": 2400.0, "jump": 600.0, "speed": 215.0, "accel": 800.0, "water": 1700.0, "sink": 420.0, "stroke": 250.0},
 }
 const COYOTE := 0.1
 const JUMP_BUFFER := 0.12
