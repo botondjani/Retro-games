@@ -25,4 +25,7 @@ Kimenet: `build/retro-games.apk` (debug, arm64). Az első futás letölti a Godo
 - `scripts/ball/` – labdás platformer: `ball_levels.gd` (pályák szöveges rácsként, jelmagyarázattal), `ball_player.gd` (labda, 3 forma), `ball_game.gd` (jelenet).
 - `scripts/cave/` – rácsos puzzle: `cave_model.gd` (kövek, ellenfelek, kulcsok, ellenőrzőpont; rajzolás nélkül, jelmagyarázattal), `cave_levels.gd` (pályák és ellenőrzött megoldásaik), `cave_game.gd` (jelenet), `cave_editor.gd` (pályaszerkesztő, 3 mentési hely).
 - `scripts/ui/game_panel.gd` – közös menüpanel a játékokhoz.
+- `scripts/ui/style.gd` – közös kinézet (színek, betű, téma); `scripts/ui/gfx.gd` – kódból generált textúrák (árnyalt gömb, fényudvar, kőcsempe, drágakő).
+- `shaders/` – hátterek: főmenü (`synthwave`), golyólánc (`stone_floor`), labda kaland (`sky`).
+- `assets/fonts/` – Baloo 2 betűtípus (SIL Open Font License, `OFL.txt`).
 - `tests/balance_bot.gd` – automata játékos a pályák hangolásához (`CD=0.6` = lövésköz másodpercben).

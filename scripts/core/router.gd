@@ -8,6 +8,12 @@ var current_game := ""
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	ThemeDB.fallback_font = Style.font(600)
+	# Az alapértelmezett témába olvasztjuk, így CanvasLayer alatti felületekre is érvényes.
+	var def := ThemeDB.get_default_theme()
+	def.merge_with(Style.theme())
+	def.default_font = Style.font(600)
+	def.default_font_size = 30
 
 
 func open_game(id: String) -> void:

@@ -45,7 +45,8 @@ var _shot_exploded := false
 var ui := CanvasLayer.new()
 var panel: Control
 var snd := {}
-var font := ThemeDB.fallback_font
+var bg := ColorRect.new()
+const TINTS := [Color("#a88a5c"), Color("#7f9a86"), Color("#9a7a8c"), Color("#7d8fa8"), Color("#a07a5a"), Color("#8c8aa0")]
 
 
 func _ready() -> void:
@@ -56,6 +57,15 @@ func _ready() -> void:
 	add_child(controls)
 	ui.layer = 5
 	add_child(ui)
+	var back := CanvasLayer.new()  # kőpadló háttér a játéktér mögött
+	back.layer = -1
+	add_child(back)
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bg.material = ShaderMaterial.new()
+	bg.material.shader = load("res://shaders/stone_floor.gdshader")
+	bg.resized.connect(func() -> void: bg.material.set_shader_parameter("size", bg.size))
+	back.add_child(bg)
 	snd = {
 		"shoot": Synth.sfx("square", 520.0, 260.0, 0.07, 0.2), "hit": Synth.sfx("noise", 0.0, 0.0, 0.04, 0.2),
 		"pop": Synth.sfx("square", 600.0, 1200.0, 0.12, 0.2), "coin": Synth.jingle(["E6", "B6"], 0.06, "square", 0.18),
@@ -81,8 +91,10 @@ func _layout() -> void:
 func start_level(idx: int, keep_score := false) -> void:
 	level_idx = idx
 	level = levels[idx]
+	bg.material.set_shader_parameter("tint", TINTS[idx % TINTS.size()])
 	curve = ChainLevels.curve_for(level.points)
 	path_pts = curve.get_baked_points()
+	_build_groove()
 	model = ChainModel.new()
 	model.length = curve.get_baked_length()
 	model.colors = level.colors
@@ -364,6 +376,7 @@ func on_back() -> bool:
 func show_select() -> void:
 	state = State.SELECT
 	model = null
+	_clear_groove()
 	var unlocked := int(Save.get_value("chain", "unlocked", 1))
 	var buttons := []
 	for i in levels.size():
@@ -413,15 +426,17 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _draw() -> void:
-	var vp := get_viewport_rect().size
-	draw_rect(Rect2(-position / scale, vp / scale), Color("#10202a"))
 	if model == null:
 		return
 	_draw_path()
+	var t := Time.get_ticks_msec() / 1000.0
 	for c: Dictionary in coins:
-		var a := 1.0 if c.life > 3.0 or int(c.life * 6) % 2 == 0 else 0.4
-		draw_circle(c.pos, COIN_R, Color(0.95, 0.75, 0.2, a))
-		draw_circle(c.pos, COIN_R * 0.6, Color(1.0, 0.9, 0.45, a))
+		if c.life < 3.0 and int(c.life * 6) % 2 == 1:
+			continue
+		Gfx.draw_glow(self, c.pos, COIN_R * 2.2, Color(1, 0.85, 0.3, 0.5))
+		draw_set_transform(c.pos, 0, Vector2(maxf(0.15, absf(cos(t * 3.0))), 1.0))  # forgó érme
+		Gfx.draw_sphere(self, Vector2.ZERO, COIN_R, Color("#f2b632"))
+		draw_set_transform(Vector2.ZERO)
 	for b: ChainModel.Ball in model.balls:
 		if b.shown_dist < 0.0:
 			continue
@@ -435,35 +450,67 @@ func _draw() -> void:
 		_draw_ball(s.pos, s.color, R)
 	_draw_shooter()
 	for f: Dictionary in fx:
+		var a: float = 1.0 - f.t
 		if f.text == "":
-			draw_arc(f.pos, R + f.t * 40.0, 0, TAU, 24, Color(f.color, 1.0 - f.t), 4.0)
+			Gfx.draw_glow(self, f.pos, R * (1.5 + f.t * 2.0), Color(f.color, a * 0.8))
+			for k in 6:  # szétrepülő szilánkok
+				var d: Vector2 = Vector2.from_angle(k * TAU / 6.0 + f.pos.x) * (10.0 + f.t * 70.0)
+				draw_circle(f.pos + d, 5.0 * a, Color(f.color.lightened(0.3), a))
 		else:
-			draw_string(font, f.pos + Vector2(-150, -f.t * 50.0), f.text, HORIZONTAL_ALIGNMENT_CENTER, 300, 28, Color(1, 1, 1, 1.0 - f.t))
+			Gfx.text(self, f.pos + Vector2(-200, -f.t * 60.0), f.text, 34, Color(Style.ACCENT, a), HORIZONTAL_ALIGNMENT_CENTER, 400)
 	_draw_hud()
 
 
+## A vájat Line2D-kből (kerek illesztés) egy CanvasGroup-ban: a csoport egyben áttetsző,
+## így az egymást fedő szakaszok nem sötétednek be. A golyók alá rajzolódik.
+func _clear_groove() -> void:
+	for n in get_children():
+		if n is CanvasGroup:
+			n.queue_free()
+
+
+func _build_groove() -> void:
+	_clear_groove()
+	var g := CanvasGroup.new()
+	g.show_behind_parent = true
+	g.self_modulate = Color(1, 1, 1, 0.6)
+	add_child(g)
+	for spec: Array in [[Color(0, 0, 0), 12.0, 3.0], [Color(0.24, 0.16, 0.1), 6.0, 0.0], [Color(0.08, 0.05, 0.03), -8.0, 0.0]]:
+		var l := Line2D.new()
+		l.points = path_pts
+		l.position = Vector2(0, spec[2])
+		l.width = ChainModel.D + spec[1]
+		l.default_color = spec[0]
+		l.joint_mode = Line2D.LINE_JOINT_ROUND
+		l.begin_cap_mode = Line2D.LINE_CAP_ROUND
+		l.end_cap_mode = Line2D.LINE_CAP_ROUND
+		l.antialiased = true
+		g.add_child(l)
+
+
 func _draw_path() -> void:
-	draw_polyline(path_pts, Color("#081218"), ChainModel.D + 12.0, true)
-	draw_polyline(path_pts, Color("#1b3440"), ChainModel.D + 2.0, true)
-	draw_circle(curve.sample_baked(0.0), R + 8.0, Color("#05090c"))
+	var start := curve.sample_baked(0.0)
+	draw_circle(start, R + 10.0, Color(0.05, 0.03, 0.02, 0.9))
 	var end := path_pts[-1]
 	var danger := clampf((model.front_dist() / model.length - 0.6) / 0.4, 0.0, 1.0)
 	var t := Time.get_ticks_msec() / 1000.0
-	draw_circle(end, R + 14.0, Color("#05090c"))
+	var hot := Color(0.95, 0.75, 0.25).lerp(Color(1, 0.2, 0.15), danger)
+	Gfx.draw_glow(self, end, R * 3.0 + danger * 20.0 * (1.0 + sin(t * 8.0)), Color(hot, 0.55 + danger * 0.3))
+	draw_circle(end, R + 14.0, Color(0.04, 0.02, 0.02))
+	draw_arc(end, R + 14.0, 0, TAU, 32, hot, 4.0, true)
 	for i in 3:
 		var a := t * 3.0 + i * TAU / 3.0
-		draw_arc(end, R + 6.0 - i * 6.0, a, a + 2.2, 12, Color(0.3 + danger * 0.7, 0.5 - danger * 0.3, 0.9 - danger * 0.7), 3.0)
+		draw_arc(end, R + 6.0 - i * 6.0, a, a + 2.2, 12, Color(hot, 0.9), 3.0, true)
 
 
 func _draw_ball(p: Vector2, color_idx: int, r: float) -> void:
-	var c: Color = PALETTE[color_idx]
-	draw_circle(p, r, c.darkened(0.4))
-	draw_circle(p, r - 3.0, c)
-	draw_circle(p + Vector2(-r * 0.3, -r * 0.35), r * 0.3, Color(1, 1, 1, 0.45))
+	draw_circle(p + Vector2(2, 4), r, Color(0, 0, 0, 0.3))
+	Gfx.draw_sphere(self, p, r, PALETTE[color_idx])
 
 
 func _draw_power_icon(p: Vector2, kind: int) -> void:
 	var w := Color(1, 1, 1, 0.95)
+	draw_circle(p, 12.0, Color(0, 0, 0, 0.35))
 	match kind:
 		ChainModel.Power.REVERSE:
 			draw_arc(p, 8.0, 0.3, PI + 0.3, 10, w, 3.0)
@@ -489,25 +536,39 @@ func _draw_shooter() -> void:
 			if _ball_at(p) >= 0 or not Rect2(Vector2.ZERO, BASE).has_point(p):
 				break
 			if i % 2 == 0:
-				draw_line(p, p + aim * 6.0, Color(PALETTE[cur_color], 0.8), 3.0)
-	draw_circle(c, SHOOTER_R, Color("#3b4a5c"))
-	draw_circle(c, SHOOTER_R - 6.0, Color("#56697f"))
-	var side := aim.orthogonal() * 20.0
-	var tip := c + aim * (SHOOTER_R + 14.0)
-	draw_colored_polygon(PackedVector2Array([c + side, tip + side * 0.8, tip - side * 0.8, c - side]), Color("#2b3644"))
+				draw_circle(p, 3.0, Color(PALETTE[cur_color], 0.85))
+	var t := Time.get_ticks_msec() / 1000.0
+	draw_circle(c + Vector2(4, 8), SHOOTER_R + 6.0, Color(0, 0, 0, 0.35))
+	Gfx.draw_sphere(self, c, SHOOTER_R + 4.0, Color("#3a7d6a"), 0.5)
+	for i in 8:  # forgó rúnapontok
+		var a := t * 0.6 + i * TAU / 8.0
+		draw_circle(c + Vector2.from_angle(a) * (SHOOTER_R - 8.0), 4.0, Color(Style.ACCENT, 0.8))
+	var side := aim.orthogonal() * 22.0
+	var tip := c + aim * (SHOOTER_R + 18.0)
+	draw_colored_polygon(PackedVector2Array([c + side, tip + side * 0.75, tip - side * 0.75, c - side]), Color("#1f4a3e"))
+	draw_colored_polygon(PackedVector2Array([c + side * 0.4, tip + side * 0.4, tip + side * 0.75, c + side]), Color("#2e6a59"))
+	Gfx.draw_glow(self, c + aim * (SHOOTER_R - 4.0), R * 2.2, Color(PALETTE[cur_color], 0.5))
 	_draw_ball(c + aim * (SHOOTER_R - 4.0), cur_color, R)
-	_draw_ball(c - aim * 22.0, next_color, 11.0)
+	Gfx.draw_sphere(self, c - aim * 24.0, 12.0, PALETTE[next_color])
 
 
 func _draw_hud() -> void:
-	var w := Color(1, 1, 1, 0.9)
-	draw_string(font, Vector2(90, 38), "%s  •  %d pont" % [level.name, score], HORIZONTAL_ALIGNMENT_LEFT, -1, 28, w)
+	var bar_bg := Style.box(Color(Style.CARD, 0.85), 22, 4)
+	draw_style_box(bar_bg, Rect2(88, 10, 1180, 56))
+	Gfx.text(self, Vector2(110, 49), level.name, 30, Style.ACCENT, HORIZONTAL_ALIGNMENT_LEFT)
+	Gfx.text(self, Vector2(300, 49), "%d" % score, 30, Style.TEXT, HORIZONTAL_ALIGNMENT_LEFT)
 	for i in mini(lives, 8):
-		_draw_ball(Vector2(1240 - i * 30, 28), 3, 11.0)
-	var bar := Rect2(480, 22, 320, 14)
+		Gfx.draw_sphere(self, Vector2(1240 - i * 30, 37), 11.0, PALETTE[3])
+	var bar := Rect2(480, 28, 380, 18)
 	var fill := clampf(float(level_score) / level.target, 0.0, 1.0)
-	draw_rect(bar, Color(1, 1, 1, 0.15))
-	draw_rect(Rect2(bar.position, Vector2(bar.size.x * fill, bar.size.y)), Color("#4fd16a") if not model.spawning else Color("#e8c23a"))
+	var track := StyleBoxFlat.new()
+	track.set_corner_radius_all(9)
+	track.bg_color = Color(0, 0, 0, 0.4)
+	draw_style_box(track, bar)
+	if fill > 0.02:
+		var full := track.duplicate()
+		full.bg_color = Color("#4fd16a") if model.spawning else Color("#ffcf3f")
+		draw_style_box(full, Rect2(bar.position, Vector2(maxf(18.0, bar.size.x * fill), bar.size.y)))
 	var tags: PackedStringArray = []
 	if model.reverse_left > 0.0:
 		tags.append("Visszafelé")
@@ -516,4 +577,4 @@ func _draw_hud() -> void:
 	if aim_left > 0.0:
 		tags.append("Célzás")
 	if not tags.is_empty():
-		draw_string(font, Vector2(90, 72), "  ".join(tags), HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color(0.7, 0.9, 1.0))
+		Gfx.text(self, Vector2(100, 100), "  ".join(tags), 24, Color("#9fe3ff"), HORIZONTAL_ALIGNMENT_LEFT)

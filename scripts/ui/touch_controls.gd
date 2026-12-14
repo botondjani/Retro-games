@@ -26,14 +26,27 @@ func _ready() -> void:
 	for a in buttons:
 		_add_pad(a, LABELS.get(a, a))
 	var back := Button.new()
-	back.text = " ‖ "
+	back.name = "Back"
+	back.icon = _pause_icon()
 	back.focus_mode = Control.FOCUS_NONE
-	back.add_theme_font_size_override("font_size", 36)
-	back.position = Vector2(16, 16)
+	back.custom_minimum_size = Vector2(64, 64)
+	back.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	Style.button_styles(back, Color("#2b2566"))
+	for st in ["normal", "hover", "pressed", "hover_pressed"]:
+		var sb: StyleBoxFlat = back.get_theme_stylebox(st)
+		sb.set_content_margin_all(10)
+	back.position = Vector2(14, 12)
 	back.pressed.connect(Router.go_back)
 	add_child(back)
 	get_viewport().size_changed.connect(_layout)
 	_layout()
+
+
+static func _pause_icon() -> ImageTexture:
+	var img := Image.create(30, 30, false, Image.FORMAT_RGBA8)
+	img.fill_rect(Rect2i(6, 4, 7, 22), Color.WHITE)
+	img.fill_rect(Rect2i(17, 4, 7, 22), Color.WHITE)
+	return ImageTexture.create_from_image(img)
 
 
 func _add_pad(action: String, kind: String) -> void:
@@ -83,15 +96,19 @@ class Pad extends Node2D:
 		queue_redraw()
 
 	func _draw() -> void:
-		var a := 0.55 if pressed else 0.28
-		draw_circle(Vector2.ZERO, radius, Color(1, 1, 1, a * 0.6))
-		draw_arc(Vector2.ZERO, radius, 0, TAU, 48, Color(1, 1, 1, a + 0.25), 4.0, true)
+		var col: Color = {"A": Style.PINK, "B": Color("#3fb8ff")}.get(kind, Color("#8f86ff"))
+		var lift := 0.0 if pressed else -4.0  # lenyomva "besüllyed"
+		draw_circle(Vector2(0, 5), radius, Color(0, 0, 0, 0.28))  # árnyék
+		draw_circle(Vector2(0, lift), radius, Color(col.darkened(0.55), 0.55 if pressed else 0.42))
+		draw_arc(Vector2(0, lift), radius - 2.0, 0, TAU, 48, Color(col.lightened(0.3), 0.95 if pressed else 0.6), 4.0, true)
+		if pressed:
+			draw_circle(Vector2(0, lift), radius * 0.85, Color(col, 0.25))
+		var ink := Color(1, 1, 1, 0.95 if pressed else 0.8)
 		var dirs := {"right": 0.0, "down": PI / 2, "left": PI, "up": -PI / 2}
 		if dirs.has(kind):
-			var r := radius * 0.42
-			var pts := PackedVector2Array([Vector2(r, 0), Vector2(-r * 0.6, -r * 0.8), Vector2(-r * 0.6, r * 0.8)])
-			var rot := Transform2D(dirs[kind], Vector2.ZERO)
-			draw_colored_polygon(rot * pts, Color(1, 1, 1, a + 0.35))
+			var r := radius * 0.4
+			var pts := PackedVector2Array([Vector2(r, 0), Vector2(-r * 0.55, -r * 0.85), Vector2(-r * 0.55, r * 0.85)])
+			var rot := Transform2D(dirs[kind], Vector2(0, lift))
+			draw_colored_polygon(rot * pts, ink)
 		else:
-			var font := ThemeDB.fallback_font
-			draw_string(font, Vector2(-radius, 16), kind, HORIZONTAL_ALIGNMENT_CENTER, radius * 2, 44, Color(1, 1, 1, a + 0.4))
+			Gfx.text(self, Vector2(-radius, lift + 17), kind, 50, ink, HORIZONTAL_ALIGNMENT_CENTER, radius * 2)

@@ -38,7 +38,7 @@ var ui := CanvasLayer.new()
 var hud := Label.new()
 var panel: Control
 var snd := {}
-var font := ThemeDB.fallback_font
+var sky_mat := ShaderMaterial.new()
 
 
 func _ready() -> void:
@@ -46,8 +46,11 @@ func _ready() -> void:
 	var sky := CanvasLayer.new()
 	sky.layer = -1
 	var bg := ColorRect.new()
-	bg.color = Color("#9fd3ea")
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sky_mat.shader = load("res://shaders/sky.gdshader")
+	bg.material = sky_mat
+	bg.resized.connect(func() -> void: sky_mat.set_shader_parameter("size", bg.size))
 	sky.add_child(bg)
 	add_child(sky)
 	controls = TouchControls.new()
@@ -56,10 +59,8 @@ func _ready() -> void:
 	add_child(controls)
 	ui.layer = 5
 	add_child(ui)
-	hud.position = Vector2(90, 18)
-	hud.add_theme_font_size_override("font_size", 28)
-	hud.add_theme_color_override("font_outline_color", Color.BLACK)
-	hud.add_theme_constant_override("outline_size", 6)
+	hud.position = Vector2(90, 12)
+	Style.hud_label(hud)
 	ui.add_child(hud)
 	snd = {
 		"jump": Synth.sfx("square", 300.0, 600.0, 0.1, 0.18), "egg": Synth.jingle(["A5", "E6"], 0.05, "pulse", 0.2),
@@ -176,6 +177,7 @@ func start_level(idx: int) -> void:
 	camera.limit_bottom = int(h * T)
 	camera.position_smoothing_enabled = true
 	camera.position_smoothing_speed = 8.0
+	camera.zoom = Vector2(1.2, 1.2)
 	world.add_child(camera)
 	camera.position = start
 	camera.make_current()
@@ -221,6 +223,8 @@ func _process(delta: float) -> void:
 	fx = fx.filter(func(f: Dictionary) -> bool: return f.t < 0.6)
 	if entities:
 		entities.queue_redraw()
+	if camera:
+		sky_mat.set_shader_parameter("cam", camera.get_screen_center_position())
 
 
 func step(delta: float, dir: float, jump: bool) -> void:
@@ -399,47 +403,88 @@ func _update_hud() -> void:
 
 
 func _draw_tiles() -> void:
-	var dirt := Color("#7a5532")
-	var dirt2 := Color("#6b4a2b")
-	var grass := Color("#58b947")
+	var dirt := Gfx.tile(Color("#7a5232"), int(T), 0.22, 11, 0.0, 0.09)
+	var stone := Gfx.tile(Color("#8a8f99"), int(T), 0.25, 5, 0.1, 0.12)
+	var wood := Gfx.tile(Color("#b9803f"), int(T), 0.15, 3, 0.25, 0.05)
+	var grass := Color("#5fc84a")
+	var grass_hi := Color("#9be86a")
+	var deep := Color(0, 0, 0, 0.22)
 	for y in h:
 		for x in w:
 			var tl := Vector2(x * T, y * T)
+			var top_open := not solid(x, y - 1) and cell(x, y - 1) != "W"
 			match rows[y][x]:
 				"#":
-					tiles.draw_rect(Rect2(tl, Vector2(T, T)), dirt if (x + y) % 2 == 0 else dirt2)
-					if not solid(x, y - 1) and cell(x, y - 1) != "W":
-						tiles.draw_rect(Rect2(tl, Vector2(T, 10)), grass)
-				"/":
-					tiles.draw_colored_polygon(PackedVector2Array([tl + Vector2(0, T), tl + Vector2(T, T), tl + Vector2(T, 0)]), dirt)
-					tiles.draw_line(tl + Vector2(0, T), tl + Vector2(T, 0), grass, 10.0)
-				"\\":
-					tiles.draw_colored_polygon(PackedVector2Array([tl, tl + Vector2(0, T), tl + Vector2(T, T)]), dirt)
-					tiles.draw_line(tl, tl + Vector2(T, T), grass, 10.0)
+					# a felszín közeli rész föld, a mélyebb rétegek kő
+					var depth := 0
+					while depth < 3 and solid(x, y - depth - 1):
+						depth += 1
+					tiles.draw_texture_rect(dirt if depth < 2 else stone, Rect2(tl, Vector2(T, T)), false)
+					if not solid(x - 1, y):
+						tiles.draw_rect(Rect2(tl, Vector2(5, T)), deep)
+					if not solid(x + 1, y):
+						tiles.draw_rect(Rect2(tl + Vector2(T - 5, 0), Vector2(5, T)), deep)
+					if top_open:
+						tiles.draw_rect(Rect2(tl + Vector2(0, 10), Vector2(T, 6)), Color(0, 0, 0, 0.18))
+						tiles.draw_rect(Rect2(tl + Vector2(0, -2), Vector2(T, 13)), grass)
+						for k in 4:  # fűcsomók a perem alatt
+							tiles.draw_circle(tl + Vector2(5 + k * 10, 11), 5.0, grass)
+						tiles.draw_rect(Rect2(tl + Vector2(0, -2), Vector2(T, 4)), grass_hi)
+				"/", "\\":
+					var up := rows[y][x] == "/"
+					var poly := PackedVector2Array([tl + Vector2(0, T), tl + Vector2(T, T), tl + Vector2(T, 0)] if up else [tl, tl + Vector2(0, T), tl + Vector2(T, T)])
+					var uvs := PackedVector2Array()
+					for p in poly:
+						uvs.append((p - tl) / T)
+					tiles.draw_colored_polygon(poly, Color.WHITE, uvs, dirt)
+					var a := tl + (Vector2(0, T) if up else Vector2.ZERO)
+					var b := tl + (Vector2(T, 0) if up else Vector2(T, T))
+					tiles.draw_line(a + Vector2(0, 4), b + Vector2(0, 4), grass, 12.0, true)
+					tiles.draw_line(a, b, grass_hi, 4.0, true)
 				"C":
-					tiles.draw_rect(Rect2(tl + Vector2(2, 2), Vector2(T - 4, T - 4)), Color("#b07a40"))
-					tiles.draw_rect(Rect2(tl + Vector2(2, 2), Vector2(T - 4, T - 4)), Color("#6e4520"), false, 3.0)
-					tiles.draw_line(tl + Vector2(6, 6), tl + Vector2(T - 6, T - 6), Color("#6e4520"), 3.0)
-					tiles.draw_line(tl + Vector2(T - 6, 6), tl + Vector2(6, T - 6), Color("#6e4520"), 3.0)
+					tiles.draw_texture_rect(wood, Rect2(tl + Vector2(1, 1), Vector2(T - 2, T - 2)), false)
+					var dark := Color("#5a3516")
+					tiles.draw_rect(Rect2(tl + Vector2(1, 1), Vector2(T - 2, T - 2)), dark, false, 3.0)
+					tiles.draw_line(tl + Vector2(6, 6), tl + Vector2(T - 6, T - 6), dark, 4.0, true)
+					tiles.draw_line(tl + Vector2(T - 6, 6), tl + Vector2(6, T - 6), dark, 4.0, true)
+					for c in [Vector2(5, 5), Vector2(T - 5, 5), Vector2(5, T - 5), Vector2(T - 5, T - 5)]:
+						tiles.draw_circle(tl + c, 2.0, Color("#e0c08a"))
 				"^":
 					for i in 3:
-						var bx := tl.x + 4 + i * 11
-						tiles.draw_colored_polygon(PackedVector2Array([Vector2(bx, tl.y + T), Vector2(bx + 11, tl.y + T), Vector2(bx + 5.5, tl.y + T * 0.45)]), Color("#c7cdd6"))
+						var bx := tl.x + 3 + i * 11.5
+						var base_y := tl.y + T
+						var tip := Vector2(bx + 5.75, tl.y + T * 0.4)
+						tiles.draw_colored_polygon(PackedVector2Array([Vector2(bx, base_y), tip, Vector2(bx + 5.75, base_y)]), Color("#e9eef5"))
+						tiles.draw_colored_polygon(PackedVector2Array([Vector2(bx + 5.75, base_y), tip, Vector2(bx + 11.5, base_y)]), Color("#8d96a6"))
 				"J":
-					tiles.draw_rect(Rect2(tl + Vector2(4, T - 6), Vector2(T - 8, 6)), Color("#555"))
-					tiles.draw_polyline(PackedVector2Array([tl + Vector2(10, T - 6), tl + Vector2(30, T - 11), tl + Vector2(10, T - 16), tl + Vector2(30, T - 21)]), Color("#999"), 3.0)
-					tiles.draw_rect(Rect2(tl + Vector2(4, T - 26), Vector2(T - 8, 6)), Color("#e04f3f"))
+					tiles.draw_rect(Rect2(tl + Vector2(4, T - 7), Vector2(T - 8, 7)), Color("#3d4250"))
+					tiles.draw_polyline(PackedVector2Array([tl + Vector2(10, T - 7), tl + Vector2(30, T - 12), tl + Vector2(10, T - 17), tl + Vector2(30, T - 22)]), Color("#c9ced8"), 4.0, true)
+					var pad := Style.box(Color("#ff5a4f"), 4, 3)
+					tiles.draw_style_box(pad, Rect2(tl + Vector2(3, T - 30), Vector2(T - 6, 9)))
 
 
 func _draw_water() -> void:
 	var t := Time.get_ticks_msec() / 1000.0
 	for y in h:
 		for x in w:
-			if rows[y][x] == "W":
-				var tl := Vector2(x * T, y * T)
-				water.draw_rect(Rect2(tl, Vector2(T, T)), Color(0.15, 0.45, 0.85, 0.5))
-				if cell(x, y - 1) != "W":
-					water.draw_line(tl + Vector2(0, 2 + sin(t * 3 + x) * 2), tl + Vector2(T, 2 + sin(t * 3 + x + 1) * 2), Color(1, 1, 1, 0.6), 3.0)
+			if rows[y][x] != "W":
+				continue
+			var tl := Vector2(x * T, y * T)
+			if cell(x, y - 1) == "W":
+				water.draw_rect(Rect2(tl, Vector2(T, T)), Color(0.12, 0.42, 0.8, 0.55))
+				continue
+			# felszín: hullámzó felső él, világos csík
+			var pts := PackedVector2Array()
+			var crest := PackedVector2Array()
+			for k in 5:
+				var px := tl.x + k * T / 4.0
+				var py := tl.y + 4.0 + sin(t * 3.0 + px * 0.08) * 3.0
+				crest.append(Vector2(px, py))
+			pts.append_array(crest)
+			pts.append(tl + Vector2(T, T))
+			pts.append(tl + Vector2(0, T))
+			water.draw_colored_polygon(pts, Color(0.2, 0.55, 0.92, 0.5))
+			water.draw_polyline(crest, Color(1, 1, 1, 0.75), 3.0, true)
 
 
 func _draw_entities() -> void:
@@ -456,33 +501,52 @@ func _draw_entities() -> void:
 					if collected.has(Vector2i(x, y)):
 						continue
 					var p := c + Vector2(0, sin(t * 3.0 + x) * 3.0)
+					Gfx.draw_glow(entities, p, 26.0, Color(1, 0.95, 0.6, 0.55))
 					entities.draw_set_transform(p, 0.0, Vector2(0.8, 1.0))
-					entities.draw_circle(Vector2.ZERO, 12.0, Color("#fff7e6"))
-					entities.draw_circle(Vector2(-3, -4), 2.5, Color("#e9c46a"))
-					entities.draw_circle(Vector2(4, 3), 2.0, Color("#e9c46a"))
+					Gfx.draw_sphere(entities, Vector2.ZERO, 13.0, Color("#fff3da"), 0.8)
+					entities.draw_circle(Vector2(-4, -3), 2.5, Color("#e9b44c"))
+					entities.draw_circle(Vector2(4, 4), 2.0, Color("#e9b44c"))
+					entities.draw_circle(Vector2(3, -7), 1.6, Color("#e9b44c"))
 					entities.draw_set_transform(Vector2.ZERO)
 				"N", "L", "H":
-					entities.draw_rect(Rect2(c + Vector2(-18, 12), Vector2(36, 8)), Color("#3d3d4a"))
-					entities.draw_arc(c, 15.0 + sin(t * 4.0) * 2.0, 0, TAU, 24, form_cols[ch], 4.0)
-					entities.draw_circle(c, 8.0, form_cols[ch])
+					var col: Color = form_cols[ch]
+					entities.draw_style_box(Style.box(Color("#4a4f5e"), 6, 4), Rect2(c + Vector2(-20, 10), Vector2(40, 12)))
+					var bob := sin(t * 4.0) * 3.0
+					Gfx.draw_glow(entities, c + Vector2(0, -4 + bob), 34.0, Color(col, 0.7))
+					Gfx.draw_sphere(entities, c + Vector2(0, -4 + bob), 11.0, col)
 				"K":
 					var on := checkpoint_cell == Vector2i(x, y)
-					entities.draw_line(c + Vector2(-8, 20), c + Vector2(-8, -18), Color("#ddd"), 3.0)
-					entities.draw_colored_polygon(PackedVector2Array([c + Vector2(-8, -18), c + Vector2(14, -11), c + Vector2(-8, -4)]), Color("#4caf50") if on else Color("#9e9e9e"))
+					var flag := Color("#3ddc6b") if on else Color("#b8bcc6")
+					entities.draw_line(c + Vector2(-9, 20), c + Vector2(-9, -22), Color("#eceff4"), 4.0)
+					Gfx.draw_sphere(entities, c + Vector2(-9, -23), 4.0, Style.ACCENT)
+					var fpts := PackedVector2Array()
+					for k in 6:  # lobogó zászló
+						fpts.append(c + Vector2(-7 + k * 5, -20 + sin(t * 6.0 - k * 0.8) * 2.0 * k / 5.0))
+					for k in range(5, -1, -1):
+						fpts.append(c + Vector2(-7 + k * 5, -6 + sin(t * 6.0 - k * 0.8) * 2.0 * k / 5.0))
+					entities.draw_colored_polygon(fpts, flag)
 				"X":
+					var pc := c + Vector2(0, -T * 0.5)
+					Gfx.draw_glow(entities, pc, 60.0, Color(0.55, 0.4, 1.0, 0.7))
+					entities.draw_circle(pc, 24.0, Color("#2a1660"))
 					for i in 3:
 						var a := t * 2.0 + i * TAU / 3.0
-						entities.draw_arc(c + Vector2(0, -T * 0.5), 26.0 - i * 6.0, a, a + 2.4, 16, Color("#7b61ff"), 5.0)
+						entities.draw_arc(pc, 26.0 - i * 6.0, a, a + 2.4, 16, Color("#a98bff").lightened(i * 0.15), 5.0, true)
 	for e: Dictionary in enemies:
 		if not e.alive:
 			continue
-		for i in 6:
-			var a := i * TAU / 6.0 + t
-			entities.draw_colored_polygon(PackedVector2Array([e.pos + Vector2.from_angle(a - 0.3) * ENEMY_R, e.pos + Vector2.from_angle(a) * (ENEMY_R + 7), e.pos + Vector2.from_angle(a + 0.3) * ENEMY_R]), Color("#5e2b7e"))
-		entities.draw_circle(e.pos, ENEMY_R, Color("#8e44ad"))
-		entities.draw_circle(e.pos + Vector2(e.dir * 5 - 4, -4), 3.5, Color.WHITE)
-		entities.draw_circle(e.pos + Vector2(e.dir * 5 + 4, -4), 3.5, Color.WHITE)
+		for i in 8:
+			var a := i * TAU / 8.0 + t
+			entities.draw_colored_polygon(PackedVector2Array([e.pos + Vector2.from_angle(a - 0.28) * ENEMY_R, e.pos + Vector2.from_angle(a) * (ENEMY_R + 8), e.pos + Vector2.from_angle(a + 0.28) * ENEMY_R]), Color("#4a1f66"))
+		Gfx.draw_sphere(entities, e.pos, ENEMY_R, Color("#9b4fd0"))
+		for side in [-1.0, 1.0]:
+			var ep: Vector2 = e.pos + Vector2(e.dir * 5 + side * 4.5, -3)
+			entities.draw_circle(ep, 4.0, Color.WHITE)
+			entities.draw_circle(ep + Vector2(e.dir * 1.5, 0.5), 2.0, Color("#1a0a24"))
 	for f: Dictionary in fx:
-		entities.draw_arc(f.pos, 10.0 + f.t * 60.0, 0, TAU, 20, Color(f.color, 1.0 - f.t / 0.6), 4.0)
+		var a: float = 1.0 - f.t / 0.6
+		Gfx.draw_glow(entities, f.pos, 20.0 + f.t * 80.0, Color(f.color, a * 0.6))
+		for k in 6:
+			entities.draw_circle(f.pos + Vector2.from_angle(k * TAU / 6.0) * (8.0 + f.t * 90.0), 4.0 * a, Color(f.color.lightened(0.4), a))
 	if water:
 		water.queue_redraw()

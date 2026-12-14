@@ -25,6 +25,8 @@ var hud := Label.new()
 var msg := Label.new()
 var panel: Control
 var snd := {}
+var dark := CanvasModulate.new()  # barlangi félhomály ...
+var lamp := PointLight2D.new()  # ... amit a bányász lámpája világít meg
 
 
 func _ready() -> void:
@@ -39,6 +41,15 @@ func _ready() -> void:
 	add_child(bgl)
 	world.draw.connect(_draw_world)
 	add_child(world)
+	dark.color = Color(0.58, 0.54, 0.66)
+	dark.visible = false
+	add_child(dark)
+	lamp.texture = Gfx.glow(Color.WHITE, 128)
+	lamp.texture_scale = 5.0
+	lamp.energy = 0.9
+	lamp.color = Color(1.0, 0.9, 0.7)
+	lamp.visible = false
+	world.add_child(lamp)
 	add_child(camera)
 	controls = TouchControls.new()
 	controls.dpad = TouchControls.DPad.FOUR_WAY
@@ -52,12 +63,15 @@ func _ready() -> void:
 	editor.closed.connect(show_slots)
 	add_child(editor)
 	for l: Label in [hud, msg]:
-		l.add_theme_color_override("font_outline_color", Color.BLACK)
-		l.add_theme_constant_override("outline_size", 6)
 		ui.add_child(l)
-	hud.position = Vector2(90, 18)
-	hud.add_theme_font_size_override("font_size", 26)
-	msg.add_theme_font_size_override("font_size", 34)
+	hud.position = Vector2(90, 12)
+	Style.hud_label(hud)
+	hud.add_theme_font_size_override("font_size", 24)
+	msg.add_theme_font_override("font", Style.font(800))
+	msg.add_theme_color_override("font_color", Style.ACCENT)
+	msg.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
+	msg.add_theme_constant_override("outline_size", 10)
+	msg.add_theme_font_size_override("font_size", 38)
 	msg.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	msg.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
 	msg.position.y = 64
@@ -242,6 +256,13 @@ func _process(delta: float) -> void:
 	msg_t -= delta
 	if msg_t <= 0.0:
 		msg.text = ""
+	var lit := model != null and state != State.EDIT and state != State.SELECT
+	dark.visible = lit
+	lamp.visible = lit
+	if lit:
+		lamp.position = player_pos()
+		lamp.energy = 0.9 + sin(Time.get_ticks_msec() / 130.0) * 0.03
+	hud.visible = hud.text != ""
 	world.queue_redraw()
 
 
@@ -363,7 +384,6 @@ func _draw_world() -> void:
 	if model == null:
 		return
 	var m := model
-	world.draw_rect(Rect2(Vector2.ZERO, Vector2(m.w, m.h) * T), Color("#2a1f17"))
 	for y in m.h:
 		for x in m.w:
 			_draw_terrain(Vector2i(x, y))
@@ -384,7 +404,13 @@ func _draw_world() -> void:
 		_draw_player(player_pos())
 	for f in fx:
 		var a: float = 1.0 - f.t / 0.5
-		world.draw_arc(f.pos, 8.0 + f.t * 70.0, 0.0, TAU, 20, Color(f.color, a), 4.0)
+		Gfx.draw_glow(world, f.pos, 20.0 + f.t * 90.0, Color(f.color, a * 0.7))
+		for k in 6:
+			Gfx.draw_sparkle(world, f.pos + Vector2.from_angle(k * TAU / 6.0 + 0.4) * (6.0 + f.t * 80.0), 4.0 * a, Color(f.color.lightened(0.5), a))
+
+
+func _wall_tex(c: Vector2i) -> Texture2D:
+	return Gfx.tile(Color("#5b5f6e"), int(T), 0.28, 1 + (c.x * 7 + c.y * 13) % 3, 0.22, 0.1)
 
 
 func _draw_terrain(c: Vector2i) -> void:
@@ -392,110 +418,149 @@ func _draw_terrain(c: Vector2i) -> void:
 	var t := m.terrain_at(c)
 	var tl := Vector2(c) * T
 	var mid := tl + Vector2(T, T) * 0.5
+	var r := Rect2(tl, Vector2(T, T))
+	if t != "#" and t != "%":
+		world.draw_texture_rect(Gfx.tile(Color("#3a2c22"), int(T), 0.25, 21, 0.0, 0.07), r, false)
+		var above := m.terrain_at(c + Vector2i.UP)
+		if above == "#" or above == "%":  # a fal vet árnyékot a padlóra
+			world.draw_rect(Rect2(tl, Vector2(T, 10)), Color(0, 0, 0, 0.35))
+			world.draw_rect(Rect2(tl, Vector2(T, 5)), Color(0, 0, 0, 0.25))
 	match t:
 		"#", "%":
-			world.draw_rect(Rect2(tl, Vector2(T, T)), Color("#4b4f5c"))
-			var off := 0.0 if c.y % 2 == 0 else T * 0.5
-			for row in 2:
-				var yy := tl.y + row * T * 0.5
-				world.draw_line(Vector2(tl.x, yy), Vector2(tl.x + T, yy), Color("#33363f"), 2.0)
-				var bx := tl.x + fmod(off + row * T * 0.5, T)
-				world.draw_line(Vector2(bx, yy), Vector2(bx, yy + T * 0.5), Color("#33363f"), 2.0)
+			world.draw_texture_rect(_wall_tex(c), r, false)
+			var below := m.terrain_at(c + Vector2i.DOWN)
+			if below != "#" and below != "%":
+				world.draw_rect(Rect2(tl + Vector2(0, T - 6), Vector2(T, 6)), Color(0, 0, 0, 0.35))
 			if t == "%":
-				world.draw_polyline([tl + Vector2(10, 6), tl + Vector2(22, 20), tl + Vector2(16, 30), tl + Vector2(30, 42)], Color("#16171b"), 3.0)
-				world.draw_polyline([tl + Vector2(22, 20), tl + Vector2(38, 16)], Color("#16171b"), 3.0)
+				var crack := Color("#121317")
+				world.draw_polyline([tl + Vector2(10, 6), tl + Vector2(22, 20), tl + Vector2(16, 30), tl + Vector2(30, 42)], crack, 3.0, true)
+				world.draw_polyline([tl + Vector2(22, 20), tl + Vector2(38, 16)], crack, 3.0, true)
+				world.draw_polyline([tl + Vector2(11, 8), tl + Vector2(23, 22)], Color(1, 1, 1, 0.15), 1.0, true)
 		":":
-			world.draw_rect(Rect2(tl, Vector2(T, T)), Color("#2f6b2a"))
-			for k in 4:
-				var lp := tl + Vector2(8 + (k % 2) * 22 + (c.y % 2) * 6, 8 + (k / 2) * 22)
-				world.draw_colored_polygon(PackedVector2Array([lp, lp + Vector2(10, -4), lp + Vector2(14, 6), lp + Vector2(2, 8)]), Color("#4fa13f"))
+			world.draw_rect(r, Color("#1f4a1c"))
+			for k in 9:  # 3x3 rácsban, kissé elszórva
+				var h := (c.x * 31 + c.y * 17 + k * 7) % 11
+				var lp := tl + Vector2(2 + (k % 3) * 14 + h % 5, 6 + (k / 3) * 14 + (h * 3) % 5)
+				var col := Color("#3f8f32").lightened(h * 0.03)
+				world.draw_colored_polygon(PackedVector2Array([lp, lp + Vector2(10, -5), lp + Vector2(15, 5), lp + Vector2(3, 9)]), col)
+				world.draw_line(lp + Vector2(2, 2), lp + Vector2(12, 1), col.lightened(0.3), 1.5)
 		"G", "I":
 			var col := Color("#d9a520") if t == "G" else Color("#b8c2cc")
-			world.draw_rect(Rect2(tl + Vector2(4, 2), Vector2(T - 8, T - 2)), col)
-			world.draw_rect(Rect2(tl + Vector2(4, 2), Vector2(T - 8, T - 2)), col.darkened(0.4), false, 3.0)
-			world.draw_circle(mid + Vector2(0, -4), 5.0, Color("#1b1b1b"))
+			world.draw_style_box(Style.box(col, 6, 5), Rect2(tl + Vector2(4, 2), Vector2(T - 8, T - 4)))
+			world.draw_rect(Rect2(tl + Vector2(9, 8), Vector2(T - 18, 3)), col.lightened(0.35))
+			world.draw_circle(mid + Vector2(0, -4), 5.5, Color("#1b1b1b"))
 			world.draw_rect(Rect2(mid + Vector2(-2, -2), Vector2(4, 12)), Color("#1b1b1b"))
 		"=":
-			var gc := Color("#8a8f99", 0.25 if m.gates_open else 1.0)
+			var gc := Color("#9aa1ad", 0.25 if m.gates_open else 1.0)
 			for k in 4:
 				var bx := tl.x + 7 + k * 11
-				world.draw_line(Vector2(bx, tl.y), Vector2(bx, tl.y + T), gc, 4.0)
-			world.draw_line(tl + Vector2(0, 10), tl + Vector2(T, 10), gc, 3.0)
+				world.draw_line(Vector2(bx, tl.y), Vector2(bx, tl.y + T), gc.darkened(0.3), 5.0)
+				world.draw_line(Vector2(bx - 1, tl.y), Vector2(bx - 1, tl.y + T), gc.lightened(0.2), 1.5)
+			world.draw_rect(Rect2(tl + Vector2(0, 8), Vector2(T, 5)), gc.darkened(0.2))
 		"_":
 			var pressed := m.object_at(c) == "O" or m.player == c
-			world.draw_rect(Rect2(tl + Vector2(6, T - (8 if pressed else 13)), Vector2(T - 12, 8 if pressed else 13)), Color("#c9a04a"))
+			var hh := 6.0 if pressed else 12.0
+			world.draw_style_box(Style.box(Color("#c9a04a"), 4, 0 if pressed else 4), Rect2(tl + Vector2(5, T - hh - 2), Vector2(T - 10, hh)))
 		"@":
 			var on := m.checkpoint_cell == c
-			world.draw_line(tl + Vector2(14, T - 4), tl + Vector2(14, 6), Color("#8b6a45"), 4.0)
-			world.draw_colored_polygon(PackedVector2Array([tl + Vector2(16, 6), tl + Vector2(38, 13), tl + Vector2(16, 20)]),
-				Color("#3fd17a") if on else Color("#7d7d7d"))
+			world.draw_line(tl + Vector2(14, T - 4), tl + Vector2(14, 6), Color("#c9a77a"), 4.0)
+			var fpts := PackedVector2Array()
+			for k in 5:
+				fpts.append(tl + Vector2(16 + k * 6, 6 + sin(m.time * 6.0 - k) * 1.5 * k / 4.0))
+			for k in range(4, -1, -1):
+				fpts.append(tl + Vector2(16 + k * 6, 20 + sin(m.time * 6.0 - k) * 1.5 * k / 4.0))
+			world.draw_colored_polygon(fpts, Color("#3fd17a") if on else Color("#8d8d96"))
 		"^":
 			for k in 3:
 				var bx := tl.x + 4 + k * 14
-				world.draw_colored_polygon(PackedVector2Array([Vector2(bx, tl.y + T), Vector2(bx + 7, tl.y + T - 22), Vector2(bx + 14, tl.y + T)]), Color("#c8ccd4"))
+				var tip := Vector2(bx + 7, tl.y + T - 24)
+				world.draw_colored_polygon(PackedVector2Array([Vector2(bx, tl.y + T), tip, Vector2(bx + 7, tl.y + T)]), Color("#e6eaf0"))
+				world.draw_colored_polygon(PackedVector2Array([Vector2(bx + 7, tl.y + T), tip, Vector2(bx + 14, tl.y + T)]), Color("#8d96a6"))
 		"f":
-			world.draw_rect(Rect2(tl + Vector2(4, T - 8), Vector2(T - 8, 8)), Color("#5a3a2a"))
+			world.draw_style_box(Style.box(Color("#5a3a2a"), 3, 3), Rect2(tl + Vector2(4, T - 9), Vector2(T - 8, 9)))
 			if m.fire_active(c):
 				var flick := sin(m.time * 30.0 + c.x) * 3.0
-				world.draw_colored_polygon(PackedVector2Array([tl + Vector2(6, T - 8), mid + Vector2(flick, -T * 0.45), tl + Vector2(T - 6, T - 8)]), Color("#ff7a1a"))
-				world.draw_colored_polygon(PackedVector2Array([tl + Vector2(14, T - 8), mid + Vector2(-flick, -T * 0.1), tl + Vector2(T - 14, T - 8)]), Color("#ffd23a"))
+				Gfx.draw_glow(world, mid, T * 0.9, Color(1, 0.5, 0.1, 0.55))
+				world.draw_colored_polygon(PackedVector2Array([tl + Vector2(5, T - 8), mid + Vector2(flick, -T * 0.48), tl + Vector2(T - 5, T - 8)]), Color("#ff5a1a"))
+				world.draw_colored_polygon(PackedVector2Array([tl + Vector2(11, T - 8), mid + Vector2(-flick, -T * 0.25), tl + Vector2(T - 11, T - 8)]), Color("#ffa52a"))
+				world.draw_colored_polygon(PackedVector2Array([tl + Vector2(17, T - 8), mid + Vector2(flick * 0.5, -T * 0.02), tl + Vector2(T - 17, T - 8)]), Color("#fff0a0"))
 			else:
-				world.draw_circle(mid + Vector2(0, T * 0.3), 3.0, Color("#ff7a1a", 0.6))
+				world.draw_circle(mid + Vector2(0, T * 0.3), 3.0, Color("#ff7a1a", 0.7))
 		"X":
 			var open := m.purple >= m.required
-			world.draw_rect(Rect2(tl + Vector2(4, 8), Vector2(T - 8, T - 8)), Color("#0b0806"))
-			world.draw_arc(mid + Vector2(0, 4), T * 0.42, PI, TAU, 16, Color("#ffd23a") if open else Color("#6b5a3a"), 5.0)
 			if open:
-				world.draw_rect(Rect2(tl + Vector2(10, 14), Vector2(T - 20, T - 14)), Color("#ffd23a", 0.25 + 0.15 * sin(m.time * 5.0)))
+				Gfx.draw_glow(world, mid, T * 1.3, Color(1, 0.8, 0.3, 0.45 + 0.15 * sin(m.time * 4.0)))
+			world.draw_rect(Rect2(tl + Vector2(6, 12), Vector2(T - 12, T - 12)), Color("#0b0806"))
+			world.draw_circle(mid + Vector2(0, 4), T * 0.36, Color("#0b0806"))
+			world.draw_arc(mid + Vector2(0, 4), T * 0.42, PI, TAU, 20, Color("#ffd23a") if open else Color("#7d6a48"), 6.0, true)
+			world.draw_rect(Rect2(tl + Vector2(3, 4 + T * 0.5), Vector2(6, T * 0.5 - 4)), Color("#ffd23a") if open else Color("#7d6a48"))
+			world.draw_rect(Rect2(tl + Vector2(T - 9, 4 + T * 0.5), Vector2(6, T * 0.5 - 4)), Color("#ffd23a") if open else Color("#7d6a48"))
+			if open:
+				world.draw_rect(Rect2(tl + Vector2(10, 16), Vector2(T - 20, T - 16)), Color("#ffd23a", 0.25 + 0.15 * sin(m.time * 5.0)))
 
 
 func _draw_object(o: String, p: Vector2) -> void:
 	match o:
 		"O":
-			world.draw_circle(p, T * 0.44, Color("#8d8578"))
-			world.draw_circle(p + Vector2(-6, -7), T * 0.16, Color("#a69e90"))
-			world.draw_arc(p, T * 0.44, 0.0, TAU, 24, Color("#5c564d"), 2.0)
+			world.draw_circle(p + Vector2(2, 5), T * 0.44, Color(0, 0, 0, 0.3))
+			Gfx.draw_sphere(world, p, T * 0.45, Color("#9a9286"), 0.35)
+			world.draw_polyline([p + Vector2(4, -14), p + Vector2(8, -4), p + Vector2(2, 4)], Color(0, 0, 0, 0.3), 2.0, true)
 		"v", "r":
 			var col := Color("#a64dff") if o == "v" else Color("#ff2d40")
-			var s := T * 0.34
-			world.draw_colored_polygon(PackedVector2Array([p + Vector2(0, -s), p + Vector2(s, -s * 0.2), p + Vector2(0, s), p + Vector2(-s, -s * 0.2)]), col)
-			world.draw_colored_polygon(PackedVector2Array([p + Vector2(0, -s), p + Vector2(s * 0.45, -s * 0.2), p + Vector2(0, s * 0.3), p + Vector2(-s * 0.45, -s * 0.2)]), col.lightened(0.4))
+			var t := model.time + p.x * 0.01
+			Gfx.draw_glow(world, p, T * 0.55, Color(col, 0.45))
+			Gfx.draw_gem(world, p + Vector2(0, sin(t * 2.5) * 1.5), T * 0.36, col)
+			var sp := 0.5 + 0.5 * sin(t * 4.0)
+			Gfx.draw_sparkle(world, p + Vector2(8, -9), 4.0 * sp * sp)
 		"c":
-			world.draw_rect(Rect2(p - Vector2(18, 12), Vector2(36, 26)), Color("#8a5a2b"))
-			world.draw_rect(Rect2(p - Vector2(18, 14), Vector2(36, 8)), Color("#a8713a"))
-			world.draw_rect(Rect2(p - Vector2(3, 6), Vector2(6, 8)), Color("#e8c24a"))
+			world.draw_style_box(Style.box(Color("#8a5a2b"), 4, 4), Rect2(p - Vector2(19, 10), Vector2(38, 26)))
+			world.draw_style_box(Style.box(Color("#b07840"), 8, 0), Rect2(p - Vector2(19, 18), Vector2(38, 12)))
+			for bx in [-12.0, 9.0]:
+				world.draw_rect(Rect2(p + Vector2(bx, -18), Vector2(4, 34)), Color("#e8c24a"))
+			world.draw_style_box(Style.box(Color("#ffd84a"), 2, 2), Rect2(p - Vector2(4, 8), Vector2(8, 10)))
 		"g", "i":
-			var kc := Color("#e8b923") if o == "g" else Color("#d0d8e0")
-			world.draw_arc(p + Vector2(-8, 0), 7.0, 0.0, TAU, 14, kc, 4.0)
-			world.draw_line(p + Vector2(-1, 0), p + Vector2(16, 0), kc, 4.0)
-			world.draw_line(p + Vector2(12, 0), p + Vector2(12, 7), kc, 3.0)
+			var kc := Color("#f2c230") if o == "g" else Color("#d6dee6")
+			world.draw_arc(p + Vector2(-8, 0), 7.0, 0.0, TAU, 16, kc.darkened(0.3), 6.0, true)
+			world.draw_arc(p + Vector2(-8, 0), 7.0, 0.0, TAU, 16, kc, 3.5, true)
+			world.draw_line(p + Vector2(-1, 0), p + Vector2(16, 0), kc, 4.5)
+			world.draw_line(p + Vector2(10, 0), p + Vector2(10, 7), kc, 3.5)
+			world.draw_line(p + Vector2(15, 0), p + Vector2(15, 6), kc, 3.5)
+			world.draw_line(p + Vector2(-1, -1.5), p + Vector2(15, -1.5), kc.lightened(0.5), 1.0)
 		"H":
-			world.draw_line(p + Vector2(-10, 14), p + Vector2(8, -8), Color("#8b6a45"), 5.0)
-			world.draw_colored_polygon(PackedVector2Array([p + Vector2(0, -18), p + Vector2(16, -2), p + Vector2(10, 4), p + Vector2(-6, -12)]), Color("#9aa3ad"))
+			world.draw_line(p + Vector2(-10, 14), p + Vector2(8, -8), Color("#8b6a45"), 6.0)
+			world.draw_colored_polygon(PackedVector2Array([p + Vector2(0, -18), p + Vector2(16, -2), p + Vector2(10, 4), p + Vector2(-6, -12)]), Color("#aab3bd"))
+			world.draw_line(p + Vector2(0, -18), p + Vector2(16, -2), Color.WHITE, 2.0)
 		"h":
-			world.draw_circle(p + Vector2(0, 5), 11.0, Color("#e2384d"))
-			world.draw_rect(Rect2(p + Vector2(-4, -14), Vector2(8, 10)), Color("#cfd6dc"))
+			Gfx.draw_sphere(world, p + Vector2(0, 5), 11.0, Color("#e2384d"))
+			world.draw_style_box(Style.box(Color("#cfd6dc"), 2, 2), Rect2(p + Vector2(-4, -14), Vector2(8, 10)))
 		"+":
-			world.draw_circle(p + Vector2(-6, -3), 8.0, Color("#ff5a7a"))
-			world.draw_circle(p + Vector2(6, -3), 8.0, Color("#ff5a7a"))
-			world.draw_colored_polygon(PackedVector2Array([p + Vector2(-13, 0), p + Vector2(13, 0), p + Vector2(0, 15)]), Color("#ff5a7a"))
+			Gfx.draw_glow(world, p, 26.0, Color(1, 0.4, 0.5, 0.5))
+			var hc := Color("#ff4f6e")
+			world.draw_circle(p + Vector2(-6, -3), 8.0, hc)
+			world.draw_circle(p + Vector2(6, -3), 8.0, hc)
+			world.draw_colored_polygon(PackedVector2Array([p + Vector2(-13.5, 0), p + Vector2(13.5, 0), p + Vector2(0, 15)]), hc)
+			world.draw_circle(p + Vector2(-8, -5), 3.0, Color(1, 1, 1, 0.6))
 
 
 func _draw_enemy(e: Dictionary, p: Vector2) -> void:
 	if e.kind == "S":
 		var dx: float = e.dir.x
-		for k in 4:
+		for k in range(3, -1, -1):
 			var sp := p + Vector2(-dx * (k * 8 - 8), 10 + sin(model.time * 8.0 + k) * 3.0)
-			world.draw_circle(sp, 8.0 - k, Color("#5fbf3a"))
-		world.draw_circle(p + Vector2(dx * 10, 4), 9.0, Color("#6fd44a"))
-		world.draw_circle(p + Vector2(dx * 14, 1), 2.5, Color.BLACK)
+			Gfx.draw_sphere(world, sp, 8.0 - k, Color("#5fbf3a"), 0.5)
+		Gfx.draw_sphere(world, p + Vector2(dx * 10, 4), 10.0, Color("#6fd44a"), 0.6)
+		world.draw_circle(p + Vector2(dx * 14, 0), 3.0, Color.WHITE)
+		world.draw_circle(p + Vector2(dx * 15, 0), 1.6, Color.BLACK)
+		world.draw_line(p + Vector2(dx * 19, 7), p + Vector2(dx * 25, 7 + sin(model.time * 12.0) * 2.0), Color("#ff3355"), 1.5)
 	else:
 		world.draw_line(Vector2(p.x, floorf(p.y / T) * T - T * 2), p, Color("#d0d0d0", 0.5), 1.0)
 		for k in 4:
 			var a := 0.5 + k * 0.7
-			world.draw_line(p, p + Vector2(cos(a), sin(a) * 0.6) * 20.0, Color("#222"), 3.0)
-			world.draw_line(p, p + Vector2(-cos(a), sin(a) * 0.6) * 20.0, Color("#222"), 3.0)
-		world.draw_circle(p, 12.0, Color("#3a2a4a"))
+			var wig := sin(model.time * 10.0 + k) * 0.08
+			for sgn in [-1.0, 1.0]:
+				var knee: Vector2 = p + Vector2(sgn * cos(a + wig), sin(a) * 0.3 - 0.6) * 15.0
+				world.draw_polyline(PackedVector2Array([p, knee, knee + Vector2(sgn * 6, 10)]), Color("#1d1424"), 3.0, true)
+		Gfx.draw_sphere(world, p, 12.0, Color("#4a3560"), 0.6)
 		world.draw_circle(p + Vector2(-4, -3), 2.5, Color("#ff3030"))
 		world.draw_circle(p + Vector2(4, -3), 2.5, Color("#ff3030"))
 
@@ -503,14 +568,18 @@ func _draw_enemy(e: Dictionary, p: Vector2) -> void:
 ## Saját bányász figura: narancs overall, sárga sisak lámpával.
 func _draw_player(p: Vector2) -> void:
 	var f := float(model.facing.x) if model.facing.x != 0 else 1.0
-	world.draw_rect(Rect2(p + Vector2(-9, 8), Vector2(7, 14)), Color("#3a3a46"))
-	world.draw_rect(Rect2(p + Vector2(2, 8), Vector2(7, 14)), Color("#3a3a46"))
-	world.draw_rect(Rect2(p + Vector2(-11, -6), Vector2(22, 18)), Color("#e8741e"))
-	world.draw_circle(p + Vector2(0, -12), 9.0, Color("#f2c49a"))
+	world.draw_circle(p + Vector2(0, 22), 12.0, Color(0, 0, 0, 0.25))
+	world.draw_style_box(Style.box(Color("#3a3a46"), 3, 0), Rect2(p + Vector2(-9, 8), Vector2(7, 14)))
+	world.draw_style_box(Style.box(Color("#3a3a46"), 3, 0), Rect2(p + Vector2(2, 8), Vector2(7, 14)))
+	world.draw_style_box(Style.box(Color("#e8741e"), 6, 3), Rect2(p + Vector2(-11, -6), Vector2(22, 18)))
+	world.draw_rect(Rect2(p + Vector2(-6, -2), Vector2(12, 7)), Color("#c95f12"))
+	Gfx.draw_sphere(world, p + Vector2(0, -12), 9.0, Color("#f2c49a"), 0.3)
 	world.draw_circle(p + Vector2(f * 4, -13), 1.8, Color.BLACK)
-	world.draw_colored_polygon(PackedVector2Array([p + Vector2(-11, -14), p + Vector2(-8, -23), p + Vector2(8, -23), p + Vector2(11, -14)]), Color("#f5d020"))
-	world.draw_circle(p + Vector2(f * 9, -18), 3.5, Color("#fff6b0"))
+	world.draw_colored_polygon(PackedVector2Array([p + Vector2(-11, -14), p + Vector2(-9, -22), p + Vector2(-4, -25), p + Vector2(4, -25), p + Vector2(9, -22), p + Vector2(11, -14)]), Color("#f5d020"))
+	world.draw_rect(Rect2(p + Vector2(-12, -15), Vector2(24, 3)), Color("#d4ab10"))
+	Gfx.draw_glow(world, p + Vector2(f * 10, -19), 14.0, Color(1, 1, 0.8, 0.8))
+	world.draw_circle(p + Vector2(f * 10, -19), 3.5, Color("#fffbe0"))
 	if model.has_hammer and model.hammer_cd > 0.0:
 		var hp := p + Vector2(model.facing) * T * 0.55
 		world.draw_line(p, hp, Color("#8b6a45"), 4.0)
-		world.draw_circle(hp, 7.0, Color("#9aa3ad"))
+		Gfx.draw_sphere(world, hp, 7.0, Color("#9aa3ad"))

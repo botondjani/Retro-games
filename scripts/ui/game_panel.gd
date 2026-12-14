@@ -35,38 +35,65 @@ static func handle_back(parent: Node, playing: bool, to_select: Callable) -> boo
 
 
 static func make(parent: Node, title: String, text: String, buttons: Array) -> Control:
+	var compact := buttons.size() > 6  # sok gomb: kisebbek, hogy kiférjenek
 	var root := Control.new()
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	parent.add_child(root)
 	var bg := ColorRect.new()
-	bg.color = Color(0, 0, 0, 0.5)
+	bg.color = Color(0.03, 0.02, 0.1, 0.6)
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.add_child(bg)
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.add_child(center)
+	var card := PanelContainer.new()
+	if compact:
+		var sb: StyleBoxFlat = card.get_theme_stylebox("panel").duplicate()
+		sb.set_content_margin_all(20)
+		card.add_theme_stylebox_override("panel", sb)
+	center.add_child(card)
 	var box := VBoxContainer.new()
-	box.set_anchors_preset(Control.PRESET_FULL_RECT)
-	box.alignment = BoxContainer.ALIGNMENT_CENTER
-	var compact := buttons.size() > 6  # sok gomb: kisebbek, hogy kiférjenek
-	box.add_theme_constant_override("separation", 10 if compact else 18)
-	root.add_child(box)
-	for t in [[title, 56], [text, 30]]:
+	box.add_theme_constant_override("separation", 8 if compact else 14)
+	card.add_child(box)
+	var head := Label.new()
+	head.text = title
+	head.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	head.add_theme_font_override("font", Style.font(800))
+	head.add_theme_font_size_override("font_size", 48 if compact else 60)
+	head.add_theme_color_override("font_color", Style.ACCENT)
+	head.add_theme_constant_override("outline_size", 10)
+	box.add_child(head)
+	if text != "":
 		var l := Label.new()
-		l.text = t[0]
+		l.text = text
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		l.add_theme_font_size_override("font_size", t[1])
+		l.add_theme_font_size_override("font_size", 26)
+		l.add_theme_color_override("font_color", Style.MUTED)
 		box.add_child(l)
+	var gap := Control.new()
+	gap.custom_minimum_size.y = 4
+	box.add_child(gap)
 	for i in buttons.size():
 		var b: Array = buttons[i]
 		var btn := Button.new()
 		btn.name = "Btn%d" % i
 		btn.text = b[0]
 		btn.disabled = b.size() > 2 and b[2]
-		btn.custom_minimum_size = Vector2(520, 62 if compact else 76)
-		btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		btn.custom_minimum_size = Vector2(560, 58 if compact else 72)
 		btn.focus_mode = Control.FOCUS_NONE
-		btn.add_theme_font_size_override("font_size", 28 if compact else 32)
+		btn.add_theme_font_size_override("font_size", 26 if compact else 30)
+		if i == 0 and not btn.disabled:
+			Style.button_styles(btn, Style.PINK.darkened(0.1))  # az első (fő) gomb kiemelve
 		var cb: Callable = b[1]
 		btn.pressed.connect(func() -> void:
 			Audio.play_sfx(Audio.click)
 			cb.call())
 		box.add_child(btn)
+	# beúszás
+	root.modulate.a = 0.0
+	card.pivot_offset = card.get_combined_minimum_size() * 0.5
+	card.scale = Vector2(0.92, 0.92)
+	var tw := root.create_tween().set_parallel().set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(root, "modulate:a", 1.0, 0.18)
+	tw.tween_property(card, "scale", Vector2.ONE, 0.28)
 	return root

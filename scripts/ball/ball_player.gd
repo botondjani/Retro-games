@@ -93,25 +93,26 @@ func bounce(v: float) -> void:
 
 func _draw() -> void:
 	var r := radius()
+	draw_circle(Vector2(2, 4), r, Color(0, 0, 0, 0.2))
 	match form:
 		Form.NORMAL:
-			draw_circle(Vector2.ZERO, r, Color("#1d7f75"))
-			draw_circle(Vector2.ZERO, r - 2.5, Color("#2fb8a8"))
+			Gfx.draw_sphere(self, Vector2.ZERO, r, Color("#e8352c"))
+			# gördülést jelző csík (a gömb árnyalása nem forog, csak a minta)
 			var d := Vector2.from_angle(roll)
-			draw_line(-d.orthogonal() * (r - 3) + d * 4, d.orthogonal() * (r - 3) + d * 4, Color("#e8fffb"), 5.0)
+			draw_arc(d * r * 0.25, r * 0.78, roll + 0.9, roll + 2.25, 12, Color(1, 1, 1, 0.55), 3.5, true)
 		Form.LIGHT:
-			var cols := [Color("#f4d35e"), Color("#f2f2f2"), Color("#ee6c4d")]
+			var cols := [Color("#f4d35e"), Color("#f2f2f2"), Color("#3f8cff")]
 			for i in 6:
 				var a := roll + i * TAU / 6.0
 				var pts := PackedVector2Array([Vector2.ZERO])
 				for k in 7:
 					pts.append(Vector2.from_angle(a + k * TAU / 36.0) * r)
 				draw_colored_polygon(pts, cols[i % 3])
-			draw_arc(Vector2.ZERO, r, 0, TAU, 32, Color(0, 0, 0, 0.35), 2.0)
+			draw_arc(Vector2.ZERO, r - 1.0, 0, TAU, 32, Color(0, 0, 0, 0.3), 2.0, true)
+			Gfx.draw_glow(self, Vector2(-r * 0.3, -r * 0.35), r * 0.7, Color(1, 1, 1, 0.55))
 		Form.HEAVY:
-			draw_circle(Vector2.ZERO, r, Color("#4a4e59"))
-			draw_circle(Vector2.ZERO, r - 2.5, Color("#7d8597"))
+			Gfx.draw_sphere(self, Vector2.ZERO, r, Color("#7d8597"), 1.4)
 			for i in 3:
-				var p := Vector2.from_angle(roll + i * 2.1) * r * 0.5
-				draw_circle(p, r * 0.2, Color("#5c6270"))
-	draw_circle(Vector2(-r * 0.35, -r * 0.4), r * 0.22, Color(1, 1, 1, 0.35))
+				var p := Vector2.from_angle(roll + i * 2.1) * r * 0.55
+				draw_circle(p, r * 0.13, Color("#4a4e59"))
+				draw_circle(p + Vector2(-1, -1), r * 0.06, Color(1, 1, 1, 0.5))
