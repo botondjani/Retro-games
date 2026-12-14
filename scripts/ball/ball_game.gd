@@ -37,6 +37,7 @@ var decor: Array = []  # {pos, kind, seed} – fű, virág, kő, bokor a felszí
 var springs := {}  # Vector2i -> idő az utolsó rugózás óta (összenyomódás animációhoz)
 var flag_t := 9.0  # az ellenőrzőpont zászlajának felhúzása
 var was_water := false
+var look_x := 0.0
 var bubble_t := 0.0
 
 var ui := CanvasLayer.new()
@@ -185,11 +186,15 @@ func start_level(idx: int) -> void:
 	camera.limit_right = int(w * T)
 	camera.limit_bottom = int(h * T)
 	camera.position_smoothing_enabled = true
-	camera.position_smoothing_speed = 8.0
+	camera.position_smoothing_speed = 6.0
 	camera.zoom = Vector2(1.2, 1.2)
 	world.add_child(camera)
+	look_x = 0.0
 	camera.position = start
 	camera.make_current()
+	camera.reset_smoothing()
+	player.reset_physics_interpolation()
+	camera.reset_physics_interpolation()
 	checkpoint = start
 	checkpoint_cell = Vector2i(-1, -1)
 	checkpoint_form = BallPlayer.Form.NORMAL
@@ -272,7 +277,9 @@ func step(delta: float, dir: float, jump: bool) -> void:
 		_update_enemies(delta)
 	if state == State.PLAY and player.position.y > h * T + 100.0:
 		die()
-	camera.position = player.position
+	# kamera: előrenéz a haladás irányába, hogy több látsszon abból, ami jön
+	look_x = move_toward(look_x, clampf(player.velocity.x * 0.35, -110.0, 110.0), 260.0 * delta)
+	camera.position = player.position + Vector2(look_x, -20.0)
 	_update_hud()
 
 
@@ -347,6 +354,7 @@ func _update_enemies(delta: float) -> void:
 	for e: Dictionary in enemies:
 		if not e.alive:
 			continue
+		e["prev"] = e.pos  # rajzoláskor a két fizikai lépés között simítunk
 		var nx: float = e.pos.x + e.dir * ENEMY_SPEED * delta
 		var ahead := floori((nx + e.dir * ENEMY_R) / T)
 		var row := floori(e.pos.y / T)
@@ -393,6 +401,8 @@ func _respawn() -> void:
 	player.set_form(checkpoint_form)
 	player.visible = true
 	camera.position = checkpoint
+	look_x = 0.0
+	player.reset_physics_interpolation()
 	state = State.PLAY
 
 
@@ -640,7 +650,8 @@ func _draw_entities() -> void:
 			entities.draw_line(Vector2(2, 2), Vector2(8, -4), Color.BLACK, 3.0)
 			entities.draw_set_transform(Vector2.ZERO)
 			continue
-		var ep: Vector2 = e.pos + Vector2(0, -absf(sin(t * 9.0 + e.pos.x * 0.05)) * 3.0)  # kis ugrálás járás közben
+		var ipos: Vector2 = e.get("prev", e.pos).lerp(e.pos, Engine.get_physics_interpolation_fraction())
+		var ep: Vector2 = ipos + Vector2(0, -absf(sin(t * 9.0 + e.pos.x * 0.05)) * 3.0)  # kis ugrálás járás közben
 		var spin: float = e.pos.x / ENEMY_R  # gurul: a tüskék forognak
 		for i in 8:
 			var a := i * TAU / 8.0 + spin

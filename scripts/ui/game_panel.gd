@@ -88,6 +88,8 @@ static func make(parent: Node, title: String, text: String, buttons: Array) -> C
 		btn.pressed.connect(func() -> void:
 			Audio.play_sfx(Audio.click)
 			cb.call())
+		btn.button_down.connect(_press.bind(btn, 0.95))
+		btn.button_up.connect(_press.bind(btn, 1.0))
 		box.add_child(btn)
 	# beúszás
 	root.modulate.a = 0.0
@@ -96,4 +98,44 @@ static func make(parent: Node, title: String, text: String, buttons: Array) -> C
 	var tw := root.create_tween().set_parallel().set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	tw.tween_property(root, "modulate:a", 1.0, 0.18)
 	tw.tween_property(card, "scale", Vector2.ONE, 0.28)
+	if title.ends_with("!"):  # győzelem: konfetti
+		confetti(root)
 	return root
+
+
+## Gomb lenyomás: rugós összehúzódás.
+static func _press(btn: Button, to: float) -> void:
+	btn.pivot_offset = btn.size * 0.5
+	btn.create_tween().set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT) \
+		.tween_property(btn, "scale", Vector2(to, to), 0.12)
+
+
+## Lehulló, forgó-billegő konfettidarabok a panel fölött (~3.5 mp, utána eltűnik).
+static func confetti(root: Control) -> void:
+	const DUR := 3.5
+	var c := Control.new()
+	c.set_anchors_preset(Control.PRESET_FULL_RECT)
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(c)
+	var cols := [Style.ACCENT, Style.PINK, Color("#4fd8ff"), Color("#7cf27c"), Color("#b07cff")]
+	var bits := []  # [x, y0, sebesség, fázis, pörgés, szín, méret]
+	for i in 90:
+		bits.append([randf(), randf_range(-0.7, -0.05), randf_range(0.3, 0.55), randf() * TAU,
+			randf_range(3.0, 8.0), cols[i % cols.size()], randf_range(10.0, 18.0)])
+	var t := [0.0]
+	c.draw.connect(func() -> void:
+		var sz := c.size
+		var a := clampf((DUR - t[0]) / 0.8, 0.0, 1.0)
+		for b: Array in bits:
+			var p := Vector2(b[0] * sz.x + sin(t[0] * 2.2 + b[3]) * 26.0, (b[1] + b[2] * t[0]) * sz.y)
+			var s: float = b[6]
+			c.draw_set_transform(p, b[3] + t[0] * b[4], Vector2(1.0, absf(cos(t[0] * b[4] * 0.6 + b[3])) + 0.15))
+			var col: Color = b[5]
+			col.a = a
+			c.draw_rect(Rect2(-s * 0.5, -s * 0.25, s, s * 0.5), col)
+		c.draw_set_transform(Vector2.ZERO))
+	var tw := c.create_tween()
+	tw.tween_method(func(v: float) -> void:
+		t[0] = v
+		c.queue_redraw(), 0.0, DUR, DUR)
+	tw.tween_callback(c.queue_free)

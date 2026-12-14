@@ -26,7 +26,9 @@ var _buffer := 0.0
 var _stroke_cd := 0.0
 var _shape := CircleShape2D.new()
 # csak a megjelenést befolyásolják:
-var squash := 0.0  # földet éréskor lapul, majd visszarugózik
+var squash := 0.0  # + lapul (földet éréskor), - nyúlik (elugráskor); rugóként leng vissza
+var _squash_v := 0.0
+var _prev_roll := 0.0  # a gördülés két fizikai lépés közti simításához
 var look := 1.0  # a szemek iránya (-1 bal, 1 jobb), simítva
 var trail: Array[Vector2] = []  # gyors mozgásnál elmosódott "szellemképek"
 var _blink := 2.0
@@ -67,6 +69,8 @@ func step(delta: float, dir: float, jump_pressed: bool) -> void:
 
 	var max_speed := stat("speed") * (0.7 if in_water else 1.0)
 	var accel := stat("accel") * (1.0 if is_on_floor() else 0.75)
+	if dir * velocity.x < 0.0:
+		accel *= 1.6  # irányváltáskor gyorsabban fordul: kevésbé "csúszós"
 	velocity.x = move_toward(velocity.x, dir * max_speed, accel * delta)
 
 	if in_water:
@@ -88,20 +92,26 @@ func step(delta: float, dir: float, jump_pressed: bool) -> void:
 			velocity.y = -stat("jump")
 			_buffer = 0.0
 			_coyote = 0.0
+			squash = -0.2  # elrugaszkodáskor megnyúlik
+			_squash_v = 0.0
 
 	var was_floor := is_on_floor()
 	var vy := velocity.y
 	move_and_slide()
+	_prev_roll = roll
 	roll += get_real_velocity().x * delta / radius()
 	if not was_floor and is_on_floor() and vy > 250.0:
 		squash = clampf(vy / 2200.0, 0.08, 0.32)
+		_squash_v = 0.0
 		landed.emit(vy)
 	queue_redraw()
 
 
 func _process(delta: float) -> void:
 	_t += delta
-	squash = move_toward(squash, 0.0, delta * 1.4)
+	# csillapított rugó: lapulás után kicsit túllendül, "zselés" visszarugózás
+	_squash_v += (-squash * 380.0 - _squash_v * 18.0) * delta
+	squash = clampf(squash + _squash_v * delta, -0.3, 0.35)
 	if absf(velocity.x) > 20.0:
 		look = move_toward(look, signf(velocity.x), delta * 6.0)
 	_blink -= delta
@@ -123,11 +133,12 @@ func bounce(v: float) -> void:
 
 func _draw() -> void:
 	var r := radius()
+	var roll := lerpf(_prev_roll, self.roll, Engine.get_physics_interpolation_fraction())
 	var col: Color = {Form.NORMAL: Color("#e8352c"), Form.LIGHT: Color("#f4d35e"), Form.HEAVY: Color("#7d8597")}[form]
 	for i in range(trail.size() - 1, 0, -1):  # szellemképek
 		draw_circle(to_local(trail[i]), r * (1.0 - i * 0.1), Color(col, 0.22 - i * 0.03))
 	# lapulás földet éréskor, nyúlás gyors esésnél/emelkedésnél (az alja a talajon marad)
-	var k := 0.0 if is_on_floor() else clampf(absf(velocity.y) / 2600.0, 0.0, 0.14)
+	var k := 0.0 if is_on_floor() else clampf(absf(velocity.y) / 3200.0, 0.0, 0.1)
 	var sc := Vector2(1.0 + squash - k, 1.0 - squash + k)
 	draw_set_transform(Vector2(0, r * squash), 0.0, sc)
 	match form:

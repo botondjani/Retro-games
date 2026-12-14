@@ -14,9 +14,13 @@ var model: CaveModel
 var world := Node2D.new()
 var camera := Camera2D.new()
 var controls: TouchControls
-var anim_from := Vector2i.ZERO  # a játékos rajzolt lépésének kezdete
+var anim_from := Vector2.ZERO  # a játékos rajzolt lépésének kezdete (mezőben, tört is lehet)
 var anim_to := Vector2i.ZERO
 var anim_t := 1.0
+var anim_soft := false  # egyedi (álló helyzetből induló) lépés: lágy indulás és megállás
+var idle_t := 0.0  # mióta áll a rajzolt figura
+var lean := 0.0  # dőlés a haladás irányába (rajz)
+var land_fx := {}  # Vector2i -> idő: leérkezett szikla lapulása
 var parts := Particles.new()
 var walk := 0.0  # járás-animáció fázisa
 var last_f := 1.0  # utolsó vízszintes nézési irány
@@ -133,9 +137,10 @@ func _load_model(rows: Array, meta: Dictionary) -> void:
 	_clear_ambience()
 	model = CaveModel.new()
 	model.load_level(rows, meta)
-	anim_from = model.player
+	anim_from = Vector2(model.player)
 	anim_to = model.player
 	anim_t = 1.0
+	land_fx.clear()
 	_update_camera(true)
 
 
@@ -258,6 +263,10 @@ func _process(delta: float) -> void:
 			held = Vector2i(signi(roundi(v.x)), 0) if absf(v.x) >= absf(v.y) else Vector2i(0, signi(roundi(v.y)))
 		step(delta, held, Input.is_action_just_pressed("action_a"), Input.is_action_just_pressed("action_b"))
 	parts.update(delta)
+	for k in land_fx.keys():
+		land_fx[k] += delta
+		if land_fx[k] > 0.4:
+			land_fx.erase(k)
 	if anim_t < 1.0:
 		walk += delta * 14.0
 	if model and model.facing.x != 0:
@@ -293,10 +302,20 @@ func step(delta: float, held: Vector2i, hammer: bool, back: bool) -> void:
 	model.update(delta, held, hammer)
 	if model.player != anim_to:
 		var jump := (model.player - anim_to).length_squared() > 1  # újraéledés: nincs csúszás
-		anim_from = model.player if jump else anim_to
+		# folyamatos járásnál a következő lépés onnan indul, ahol a rajz éppen tart: nincs megállás
+		var chained := anim_t < 1.0 or idle_t < 0.05
+		anim_from = Vector2(model.player) if jump else _cell_f()
+		anim_soft = not chained
 		anim_to = model.player
-		anim_t = 0.0
-	anim_t = minf(1.0, anim_t + delta / CaveModel.MOVE_TIME)
+		anim_t = 1.0 if jump else 0.0
+	# a lépések között a modell kb. MOVE_TIME + 1 képkocka telik el; a rajz ezt tölti ki
+	var dur := CaveModel.MOVE_TIME + 1.0 / 60.0
+	if anim_t < 1.0:
+		anim_t = minf(1.0, anim_t + delta / dur)
+		idle_t = 0.0
+	else:
+		idle_t += delta
+	lean = move_toward(lean, (float(anim_to.x) - anim_from.x) * 0.14 if anim_t < 1.0 else 0.0, delta * 1.5)
 	_update_camera(false)
 	_update_hud()
 	if model.state == "won":
@@ -315,6 +334,7 @@ func _on_event(kind: String, c: Vector2i) -> void:
 			Audio.play_sfx(snd.push)
 		"land":
 			Audio.play_sfx(snd.land)
+			land_fx[c] = 0.0
 			parts.burst(p + Vector2(0, T * 0.4), 6, Color(0.8, 0.72, 0.6, 0.7), 90.0, 0.5, 7.0, -40.0, Particles.Kind.DOT, -PI / 2, PI)
 		"get_v":
 			Audio.play_sfx(snd.gem)
@@ -383,8 +403,15 @@ func _update_hud() -> void:
 		maxi(model.hp, 0), CaveModel.MAX_HP, maxi(model.lives, 0), extra]
 
 
+func _cell_f() -> Vector2:
+	var k := anim_t
+	if anim_soft:
+		k = lerpf(k, smoothstep(0.0, 1.0, k), 0.6)  # álló helyzetből: lágyabb indulás/megállás
+	return anim_from.lerp(Vector2(anim_to), k)
+
+
 func player_pos() -> Vector2:
-	return (Vector2(anim_from).lerp(Vector2(anim_to), anim_t) + Vector2(0.5, 0.5)) * T
+	return (_cell_f() + Vector2(0.5, 0.5)) * T
 
 
 ## A pályát a D-pad és a gombok közti szabad sávba igazítja (szükség esetén kicsinyít),
@@ -407,7 +434,8 @@ func _update_camera(snap: bool) -> void:
 		var half := free.size[a] / (2.0 * z)
 		target[a] = size[a] * 0.5 if size[a] <= 2.0 * half else clampf(target[a], half, size[a] - half)
 	target += (vp * 0.5 - free.get_center()) / z
-	camera.position = target if snap else camera.position.lerp(target, 0.2)
+	# képkockaszámtól független, exponenciális követés
+	camera.position = target if snap else camera.position.lerp(target, 1.0 - exp(-10.0 * get_process_delta_time()))
 
 
 # ---------------------------------------------------------------- rajzolás
@@ -433,7 +461,9 @@ func _draw_world() -> void:
 		_draw_object(o, (c + Vector2(0.5, 0.5)) * T)
 	for e: Dictionary in m.enemies:
 		if e.alive:
-			var k := clampf(e.timer / CaveModel.ENEMY_TIME[e.kind] * 2.0, 0.0, 1.0)
+			# egész lépésidőn át csúszik (lassuló), nem ugrik-áll
+			var x := clampf(e.timer / CaveModel.ENEMY_TIME[e.kind] * 1.25, 0.0, 1.0)
+			var k := 1.0 - (1.0 - x) * (1.0 - x)
 			_draw_enemy(e, (Vector2(e.from).lerp(Vector2(e.cell), k) + Vector2(0.5, 0.5)) * T)
 	if m.state == "play" and (m.invuln <= 0.0 or fmod(m.invuln, 0.2) < 0.12):
 		_draw_player(player_pos())
@@ -595,7 +625,11 @@ func _draw_object(o: String, p: Vector2) -> void:
 	match o:
 		"O":
 			world.draw_circle(p + Vector2(2, 5), T * 0.44, Color(0, 0, 0, 0.3))
-			Gfx.draw_sphere(world, p, T * 0.45, Color("#9a9286"), 0.35)
+			var lt: float = land_fx.get(Vector2i((p / T).floor()), 9.0)
+			var sq := exp(-lt * 9.0) * cos(lt * 28.0) * 0.18  # leérkezéskor lapul, visszarugózik
+			world.draw_set_transform(p + Vector2(0, T * 0.45 * sq), 0.0, Vector2(1.0 + sq, 1.0 - sq))
+			Gfx.draw_sphere(world, Vector2.ZERO, T * 0.45, Color("#9a9286"), 0.35)
+			world.draw_set_transform(Vector2.ZERO)
 			var rot := Transform2D(p.x / (T * 0.45), p)  # gurulás: a minta a vízszintes helyzettel forog
 			world.draw_polyline(rot * PackedVector2Array([Vector2(4, -14), Vector2(8, -4), Vector2(2, 4)]), Color(0, 0, 0, 0.3), 2.0, true)
 			world.draw_circle(rot * Vector2(-8, 6), 3.0, Color(0, 0, 0, 0.18))
@@ -694,6 +728,10 @@ func _draw_player(p: Vector2) -> void:
 	var hurt := model.invuln > 0.0
 	world.draw_set_transform(Vector2.ZERO)
 	world.draw_circle(p + Vector2(0, 22), 12.0, Color(0, 0, 0, 0.25))
+	# dőlés a haladás irányába és kis "megállási" rugózás, a talppont körül
+	var settle := sin(idle_t * 26.0) * exp(-idle_t * 11.0) * 0.07 if idle_t < 0.4 else 0.0
+	var feet := p + Vector2(0, 22)
+	world.draw_set_transform_matrix(Transform2D(lean, Vector2(1.0 + settle, 1.0 - settle), 0.0, feet) * Transform2D(0.0, -feet))
 	var q := p + Vector2(0, bob)
 	# lábak (felváltva lépnek)
 	world.draw_style_box(Style.box(Color("#3a3a46"), 3, 0), Rect2(q + Vector2(-9 + swing * 3.0 * f, 8 - maxf(0.0, swing) * 3.0), Vector2(7, 14)))
@@ -730,4 +768,4 @@ func _draw_player(p: Vector2) -> void:
 		world.draw_line(hand if model.hammer_cd > 0.0 else q, hp, Color("#8b6a45"), 4.0)
 		world.draw_set_transform(hp, ang + PI / 2)
 		world.draw_style_box(Style.box(Color("#9aa3ad"), 3, 2), Rect2(-9, -5, 18, 9))
-		world.draw_set_transform(Vector2.ZERO)
+	world.draw_set_transform(Vector2.ZERO)

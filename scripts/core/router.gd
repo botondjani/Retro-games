@@ -4,6 +4,8 @@ extends Node
 const MENU := "res://scenes/menu.tscn"
 
 var current_game := ""
+var _fade: ColorRect
+var _fade_tw: Tween
 
 
 func _ready() -> void:
@@ -23,12 +25,32 @@ func open_game(id: String) -> void:
 		return
 	current_game = id
 	get_tree().change_scene_to_file(g.scene)
+	_fade_in()
 
 
 func back_to_menu() -> void:
 	current_game = ""
 	get_tree().paused = false
 	get_tree().change_scene_to_file(MENU)
+	_fade_in()
+
+
+## Jelenetváltás után sötétből kiúszik a kép (a váltást nem késlelteti).
+func _fade_in() -> void:
+	if _fade == null:
+		var layer := CanvasLayer.new()
+		layer.layer = 128
+		add_child(layer)
+		_fade = ColorRect.new()
+		_fade.color = Style.BG
+		_fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_fade.set_anchors_preset(Control.PRESET_FULL_RECT)
+		layer.add_child(_fade)
+	if _fade_tw:
+		_fade_tw.kill()
+	_fade.modulate.a = 1.0
+	_fade_tw = create_tween()
+	_fade_tw.tween_property(_fade, "modulate:a", 0.0, 0.35).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
 
 
 ## A játék jelenete maga kezelheti (szünetmenü): on_back() -> true, ha lekezelte.
