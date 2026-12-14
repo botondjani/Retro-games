@@ -368,6 +368,10 @@ func _win() -> void:
 	panel = GamePanel.make(ui, "Pálya teljesítve!", "Tojás: %d / %d   •   Idő: %d mp" % [collected.size(), eggs_total, int(level_time)], buttons)
 
 
+func on_back() -> bool:
+	return GamePanel.handle_back(ui, state == State.PLAY or state == State.DEAD, show_select)
+
+
 func show_select() -> void:
 	_clear_panel()
 	state = State.SELECT

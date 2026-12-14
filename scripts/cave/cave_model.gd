@@ -308,9 +308,10 @@ func try_move(d: Vector2i) -> bool:
 			state = "won"
 			event.emit("win", t)
 		"@":
-			_snapshot()
-			checkpoint_cell = t
-			event.emit("checkpoint", t)
+			_snapshot()  # újralépéskor is frissül, de csak az első alkalom jelez
+			if checkpoint_cell != t:
+				checkpoint_cell = t
+				event.emit("checkpoint", t)
 		"^":
 			hurt()
 	return true

@@ -497,6 +497,17 @@ func _run() -> void:
 		if game.state == game.State.PLAY:
 			break
 	check(game.lives == 2 and game.state == game.State.PLAY, "egy élet elveszett, a pálya újraindult")
+	router.go_back()
+	await frames()
+	check(paused and game.ui.has_node("Pause"), "vissza gomb játék közben: szünet")
+	router.go_back()
+	await frames()
+	check(not paused and not game.ui.has_node("Pause"), "vissza gomb újra: folytatás")
+	router.go_back()
+	await frames()
+	game.ui.get_node("Pause").find_child("Btn1", true, false).pressed.emit()
+	await frames()
+	check(not paused and game.state == game.State.SELECT, "szünetből pályaválasztó")
 	router.back_to_menu()
 	await frames()
 

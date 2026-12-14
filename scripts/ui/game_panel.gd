@@ -3,6 +3,37 @@ class_name GamePanel
 ## (pályaválasztó, győzelem, vége). buttons: [[felirat, Callable, (letiltva: bool)], ...]
 
 
+## Szünetmenü: megállítja a játékot (a panel maga tovább fut).
+static func pause(parent: Node, to_select: Callable) -> void:
+	var tree := parent.get_tree()
+	if tree.paused:
+		return
+	tree.paused = true
+	var close := func() -> void:
+		tree.paused = false
+		parent.get_node("Pause").queue_free()
+	var p := make(parent, "Szünet", "", [
+		["Folytatás", close],
+		["Pályaválasztó", func() -> void:
+			close.call()
+			to_select.call()],
+		["Főmenü", Router.back_to_menu],
+	])
+	p.name = "Pause"
+	p.process_mode = Node.PROCESS_MODE_ALWAYS
+
+
+## Vissza gomb játék közben: szünet be/ki. false, ha nem játék közben volt (ekkor a Router a menübe visz).
+static func handle_back(parent: Node, playing: bool, to_select: Callable) -> bool:
+	if parent.has_node("Pause"):
+		parent.get_node("Pause").find_child("Btn0", true, false).pressed.emit()  # Folytatás
+		return true
+	if not playing:
+		return false
+	pause(parent, to_select)
+	return true
+
+
 static func make(parent: Node, title: String, text: String, buttons: Array) -> Control:
 	var root := Control.new()
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)

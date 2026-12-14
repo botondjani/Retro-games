@@ -357,6 +357,10 @@ func _save_best() -> void:
 		Save.set_value("chain", key, score)
 
 
+func on_back() -> bool:
+	return GamePanel.handle_back(ui, state == State.PLAY or state == State.DYING, show_select)
+
+
 func show_select() -> void:
 	state = State.SELECT
 	model = null

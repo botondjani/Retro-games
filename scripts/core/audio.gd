@@ -57,6 +57,7 @@ func play_song(id: String) -> void:
 func _exit_tree() -> void:
 	for t in _tasks:
 		WorkerThreadPool.wait_for_task_completion(t)  # kilépéskor ne fusson tovább a renderelés
+	Music.clear_cache()
 
 
 func _song_ready(id: String, wav: AudioStreamWAV) -> void:

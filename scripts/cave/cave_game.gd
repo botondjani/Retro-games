@@ -118,6 +118,11 @@ func _load_model(rows: Array, meta: Dictionary) -> void:
 	_update_camera(true)
 
 
+func _exit_tree() -> void:
+	if state == State.EDIT:
+		editor.save()  # pl. Android vissza gombbal kilépve se vesszen el
+
+
 func _set_editing(on: bool) -> void:
 	editor.visible = on
 	controls.visible = not on
@@ -161,6 +166,10 @@ func _unhandled_input(event: InputEvent) -> void:
 	if down or drag:
 		var local: Vector2 = world.make_input_local(event).position
 		editor.paint(Vector2i((local / T).floor()))
+
+
+func on_back() -> bool:
+	return GamePanel.handle_back(ui, state == State.PLAY, show_select)
 
 
 func show_select() -> void:

@@ -44,6 +44,12 @@ static var _cache := {}
 static var _lock := Mutex.new()  # háttérszálról is hívják
 
 
+static func clear_cache() -> void:
+	_lock.lock()
+	_cache.clear()
+	_lock.unlock()
+
+
 static func get_song(id: String) -> AudioStreamWAV:
 	_lock.lock()
 	if not _cache.has(id):

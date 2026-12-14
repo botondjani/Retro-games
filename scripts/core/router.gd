@@ -25,11 +25,15 @@ func back_to_menu() -> void:
 	get_tree().change_scene_to_file(MENU)
 
 
+## A játék jelenete maga kezelheti (szünetmenü): on_back() -> true, ha lekezelte.
 func go_back() -> void:
 	if current_game == "":
 		get_tree().quit()
-	else:
-		back_to_menu()
+		return
+	var s := get_tree().current_scene
+	if s and s.has_method("on_back") and s.on_back():
+		return
+	back_to_menu()
 
 
 func _notification(what: int) -> void:
