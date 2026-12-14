@@ -28,6 +28,7 @@ var shots: Array = []  # {pos, vel, color, gap}
 var coins: Array = []  # {pos, life}
 var parts := Particles.new()
 var recoil := 0.0  # lövéskor a bálvány hátrarándul
+var aim_vis := -PI / 2  # a bálvány rajzolt iránya: gyorsan, de simán fordul a célzás felé
 var blink := 2.0
 var decor_items: Array = []  # {pos, kind, rot, size}
 var score := 0
@@ -128,6 +129,7 @@ func start_level(idx: int, keep_score := false) -> void:
 func _process(delta: float) -> void:
 	parts.update(delta)
 	recoil = move_toward(recoil, 0.0, delta * 5.0)
+	aim_vis = lerp_angle(aim_vis, aim.angle(), 1.0 - exp(-22.0 * delta))
 	blink -= delta
 	if blink < -0.13:
 		blink = randf_range(2.0, 5.0)
@@ -186,6 +188,7 @@ func fire(target: Vector2) -> void:
 	if dir == Vector2.ZERO:
 		return
 	aim = dir
+	aim_vis = dir.angle()  # lövéskor a bálvány azonnal a lövés irányába néz
 	var spd := SHOT_SPEED * (1.6 if aim_left > 0.0 else 1.0)
 	shots.append({"pos": level.shooter + dir * SHOOTER_R, "vel": dir * spd, "color": cur_color, "gap": false, "trail": []})
 	recoil = 1.0
@@ -628,7 +631,7 @@ func _draw_shooter() -> void:
 		var a := t * 0.6 + i * TAU / 8.0
 		draw_circle(c + Vector2.from_angle(a) * (SHOOTER_R - 4.0), 3.5, Color(Style.ACCENT, 0.55 + 0.45 * sin(t * 3.0 + i)))
 	# a bálvány a célzás irányába fordul (helyi -y = előre); lövéskor hátrarándul
-	var xf := Transform2D(aim.angle() + PI / 2, c + aim * (-recoil * 9.0))
+	var xf := Transform2D(aim_vis + PI / 2, c + Vector2.from_angle(aim_vis) * (-recoil * 9.0))
 	var stone := Color("#3f8f78")
 	draw_set_transform_matrix(xf)
 	draw_style_box(Style.box(stone.darkened(0.25), 22, 0), Rect2(-30, -26, 60, 58))  # hátsó tömb

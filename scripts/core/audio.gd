@@ -30,6 +30,7 @@ func play_sfx(stream: AudioStream) -> void:
 	for p in _sfx:
 		if not p.playing:
 			p.stream = stream
+			p.pitch_scale = randf_range(0.95, 1.05)  # minden lejátszás kicsit más: kevésbé gépies ismétlés
 			p.play()
 			return
 

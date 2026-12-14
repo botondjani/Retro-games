@@ -20,7 +20,9 @@ var anim_t := 1.0
 var anim_soft := false  # egyedi (álló helyzetből induló) lépés: lágy indulás és megállás
 var idle_t := 0.0  # mióta áll a rajzolt figura
 var lean := 0.0  # dőlés a haladás irányába (rajz)
-var land_fx := {}  # Vector2i -> idő: leérkezett szikla lapulása
+var land_fx := {}
+var push_cell := Vector2i(-1, -1)
+var push_dir := Vector2.ZERO  # Vector2i -> idő: leérkezett szikla lapulása
 var parts := Particles.new()
 var walk := 0.0  # járás-animáció fázisa
 var last_f := 1.0  # utolsó vízszintes nézési irány
@@ -44,6 +46,9 @@ func _ready() -> void:
 	bgl.layer = -1
 	var bg := ColorRect.new()
 	bg.color = Color("#14100c")
+	var rock := ShaderMaterial.new()  # kőfal a pálya körül a sima fekete helyett
+	rock.shader = preload("res://shaders/cave_rock.gdshader")
+	bg.material = rock
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE  # a szerkesztőben a rácsra koppintás jusson át
 	bgl.add_child(bg)
@@ -332,6 +337,8 @@ func _on_event(kind: String, c: Vector2i) -> void:
 			parts.burst(p, 8, Color("#4fa13f"), 180.0, 0.6, 9.0, 300.0, Particles.Kind.CHIP)
 		"push":
 			Audio.play_sfx(snd.push)
+			push_cell = c  # a tolt kő a bányásszal együtt csúszik (nem a pálya ütemére ugrik)
+			push_dir = Vector2(model.facing)
 		"land":
 			Audio.play_sfx(snd.land)
 			land_fx[c] = 0.0
@@ -441,10 +448,24 @@ func _update_camera(snap: bool) -> void:
 # ---------------------------------------------------------------- rajzolás
 
 
+## Tárgy rajzolt helye (cellában, tört): esés közben a pálya ütemében, toláskor a bányásszal együtt csúszik.
+func _obj_cell(i: int, frac: float) -> Vector2:
+	var m := model
+	var c := Vector2(i % m.w, i / m.w)
+	if Vector2i(c) == push_cell and push_cell == anim_to + Vector2i(push_dir) and anim_t < 1.0 and not m.falling.has(i):
+		return _cell_f() + push_dir
+	if m.obj_from.has(i):
+		return Vector2(m.obj_from[i]).lerp(c, clampf(frac, 0.0, 1.0))
+	return c
+
+
 func _draw_world() -> void:
 	if model == null:
 		return
 	var m := model
+	for k in 3:  # puha árnyék a pálya körül: a háttér kőfalba "süllyesztve" látszik
+		var g := 6.0 + k * 7.0
+		world.draw_rect(Rect2(-g, -g, m.w * T + g * 2.0, m.h * T + g * 2.0), Color(0, 0, 0, 0.22))
 	for y in m.h:
 		for x in m.w:
 			_draw_terrain(Vector2i(x, y))
@@ -455,10 +476,7 @@ func _draw_world() -> void:
 		var o: String = m.objects[i]
 		if o == "":
 			continue
-		var c := Vector2(i % m.w, i / m.w)
-		if m.obj_from.has(i):
-			c = Vector2(m.obj_from[i]).lerp(c, clampf(frac, 0.0, 1.0))
-		_draw_object(o, (c + Vector2(0.5, 0.5)) * T)
+		_draw_object(o, (_obj_cell(i, frac) + Vector2(0.5, 0.5)) * T)
 	for e: Dictionary in m.enemies:
 		if e.alive:
 			# egész lépésidőn át csúszik (lassuló), nem ugrik-áll
