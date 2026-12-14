@@ -13,7 +13,7 @@ Kimenet: `build/retro-games.apk` (debug, arm64). Az első futás letölti a Godo
 ## Tesztek
 
 ```
-/opt/godot/godot --headless --path . -s res://tests/run_tests.gd
+/opt/godot/godot --headless --fixed-fps 60 --path . -s res://tests/run_tests.gd
 ```
 
 ## Felépítés
@@ -22,4 +22,6 @@ Kimenet: `build/retro-games.apk` (debug, arm64). Az első futás letölti a Godo
 - `scripts/ui/touch_controls.gd` – képernyős D-pad és A/B gombok, többujjas érintéssel.
 - `scenes/menu.tscn` – főmenü; `scenes/controls_test.tscn` – helyőrző a még el nem készült játékok helyén.
 - `scripts/chain/` – golyólövő: `chain_model.gd` (lánclogika, rajzolás nélkül), `chain_levels.gd` (pályák), `chain_game.gd` (jelenet).
+- `scripts/ball/` – labdás platformer: `ball_levels.gd` (pályák szöveges rácsként, jelmagyarázattal), `ball_player.gd` (labda, 3 forma), `ball_game.gd` (jelenet).
+- `scripts/ui/game_panel.gd` – közös menüpanel a játékokhoz.
 - `tests/balance_bot.gd` – automata játékos a pályák hangolásához (`CD=0.6` = lövésköz másodpercben).

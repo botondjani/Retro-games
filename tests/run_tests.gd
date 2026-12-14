@@ -1,7 +1,9 @@
 extends SceneTree
-## Fej nélküli tesztek: godot --headless --path . -s res://tests/run_tests.gd
+## Fej nélküli tesztek: godot --headless --fixed-fps 60 --path . -s res://tests/run_tests.gd
+## (--fixed-fps: a move_and_slide fizikai képkockán kívül a képkockaidőt használja, így az fix 1/60 mp)
 
 var failures := 0
+var sections_done := 0  # a félbeszakadt (szkripthibás) szakaszok is hibának számítsanak
 
 
 func check(cond: bool, msg: String) -> void:
@@ -93,6 +95,136 @@ func test_chain_model() -> void:
 		max_run = maxi(max_run, run)
 	check(m.front_dist() >= 400.0 and contiguous, "beguruláskor gyorsan és egyben jön a lánc")
 	check(max_run <= 2, "a láncban nincs 3 egyforma egymás után")
+	sections_done += 1
+
+
+const BT := 40.0
+
+
+func ball_steps(g, n: int, dir := 0.0, jump := false) -> void:
+	for i in n:
+		if g.state == g.State.DEAD:
+			g._physics_process(1.0 / 60.0)
+		elif g.state == g.State.PLAY:
+			g.step(1.0 / 60.0, dir, jump and i == 0)
+
+
+func find_cell(g, ch: String) -> Vector2i:
+	for y in g.h:
+		var x: int = g.rows[y].find(ch)
+		if x >= 0:
+			return Vector2i(x, y)
+	return Vector2i(-1, -1)
+
+
+## Egyszerű bot: jobbra gurul, és ugrik fal, gödör, tüske vagy ellenség előtt.
+func ball_bot(g) -> Array:
+	var p: Vector2 = g.player.position
+	var r: float = g.player.radius()
+	var c := Vector2i(floori(p.x / BT), floori(p.y / BT))
+	var front := (c.x + 1) * BT - (p.x + r)
+	var jump := false
+	if g.solid(c.x + 1, c.y) and front < 16.0:
+		jump = true
+	if g.player.is_on_floor() and not g.solid(c.x + 1, c.y + 1) and g.cell(c.x + 1, c.y + 1) != "W" and front < 12.0:
+		jump = true
+	for k in [1, 2]:
+		if g.cell(c.x + k, c.y) == "^" and (c.x + k) * BT - (p.x + r) < 34.0:
+			jump = true
+	for e: Dictionary in g.enemies:
+		if e.alive and e.pos.x > p.x and e.pos.x - p.x < 120.0 and absf(e.pos.y - p.y) < 30.0:
+			jump = true
+	if g.player.in_water:
+		jump = true
+	return [1.0, jump]
+
+
+func test_ball_game(router: Node, save: Node) -> void:
+	print("Labda kaland")
+	router.open_game("ball")
+	await frames()
+	var g = current_scene
+	check(g.panel != null and g.panel.find_children("Btn*", "Button", true, false).size() == 3, "pályaválasztó: 3 pálya")
+	check(g.count_eggs(0) == 12 and g.count_eggs(1) == 9 and g.count_eggs(2) == 7, "tojások száma a pályákon")
+	g.start_level(0)
+	await frames()
+	ball_steps(g, 60)
+	check(g.player.is_on_floor(), "a labda leér a talajra és megáll")
+	var y0: float = g.player.position.y
+	var top := y0
+	g.step(1.0 / 60.0, 0.0, true)
+	for i in 60:
+		g.step(1.0 / 60.0, 0.0, false)
+		top = minf(top, g.player.position.y)
+	var jh := y0 - top
+	check(jh > 130.0 and jh < 165.0, "normál ugrásmagasság ~3,8 csempe (%.0f px)" % jh)
+	ball_steps(g, 60, 1.0)
+	check(absf(g.player.velocity.x - 330.0) < 1.0, "gurulás végsebességre gyorsul")
+
+	print("  formák és víz (2. pálya)")
+	g.start_level(1)
+	await frames()
+	var lc := find_cell(g, "L")
+	g.player.position = Vector2(lc) * BT + Vector2(20, 22)
+	ball_steps(g, 2)
+	check(g.player.form == BallPlayer.Form.LIGHT, "átváltó: könnyű forma")
+	var light_jump: float = BallPlayer.STATS[BallPlayer.Form.LIGHT].jump ** 2 / (2.0 * BallPlayer.STATS[BallPlayer.Form.LIGHT].grav)
+	check(light_jump > 4.5 * BT, "a könnyű forma magasabbra ugrik (%.0f px)" % light_jump)
+	g.player.position = Vector2(20 * BT + 20, 16 * BT + 20)
+	g.player.velocity = Vector2.ZERO
+	ball_steps(g, 120)
+	check(g.player.position.y < 15 * BT + 20, "könnyű forma: felúszik a víz tetejére (y=%.0f)" % g.player.position.y)
+	g.player.set_form(BallPlayer.Form.HEAVY)
+	ball_steps(g, 120)
+	check(g.player.position.y > 16 * BT, "nehéz forma: lesüllyed a tó aljára (y=%.0f)" % g.player.position.y)
+	g.player.set_form(BallPlayer.Form.NORMAL)
+	g.player.position = Vector2(70 * BT, 14 * BT + 20)
+	g.player.velocity = Vector2.ZERO
+	ball_steps(g, 90, 1.0)
+	check(g.crates.has(Vector2i(72, 14)), "normál forma nem töri a ládát")
+	g.player.set_form(BallPlayer.Form.HEAVY)
+	ball_steps(g, 90, 1.0)
+	check(not g.crates.has(Vector2i(72, 14)) and g.player.position.x > 73 * BT, "nehéz forma áttöri a ládát")
+
+	print("  veszélyek (1. pálya)")
+	g.start_level(0)
+	await frames()
+	var kc := find_cell(g, "K")
+	g.player.position = Vector2(kc) * BT + Vector2(20, 22)
+	ball_steps(g, 2)
+	check(g.checkpoint_cell == kc, "ellenőrzőpont aktiválva")
+	var sc := find_cell(g, "^")
+	g.player.position = Vector2(sc) * BT + Vector2(20, 22)
+	ball_steps(g, 2)
+	check(g.state == g.State.DEAD and g.lives == 2, "tüske: élet elveszett")
+	ball_steps(g, 70)
+	check(g.state == g.State.PLAY and g.player.position.distance_to(g.checkpoint) < 30.0, "újraéledés az ellenőrzőponton")
+	var e: Dictionary = g.enemies[0]
+	g.player.position = e.pos + Vector2(0, -40)
+	g.player.velocity = Vector2(0, 300)
+	ball_steps(g, 6)
+	check(not e.alive and g.state == g.State.PLAY, "ellenség eltaposva felülről")
+	var xc := find_cell(g, "X")
+	g.player.position = Vector2(xc) * BT + Vector2(20, 22)
+	ball_steps(g, 2)
+	check(g.state == g.State.WON and int(save.get_value("ball", "unlocked", 1)) >= 2, "kijárat: pálya teljesítve, következő feloldva")
+
+	print("  végigjátszhatóság (bot)")
+	for lvl in 3:
+		g.start_level(lvl)
+		await frames()
+		var t := 0
+		while t < 60 * 150 and g.state != g.State.WON and g.state != g.State.OVER:
+			if g.state == g.State.DEAD:
+				g._physics_process(1.0 / 60.0)
+			else:
+				var inp := ball_bot(g)
+				g.step(1.0 / 60.0, inp[0], inp[1])
+			t += 1
+		check(g.state == g.State.WON, "%d. pálya végigjátszható (%d mp, %d élet, %d/%d tojás, x=%d)" % [lvl + 1, t / 60, g.lives, g.collected.size(), g.eggs_total, int(g.player.position.x / BT)])
+	router.back_to_menu()
+	await frames()
+	sections_done += 1
 
 
 func _initialize() -> void:
@@ -155,7 +287,7 @@ func _run() -> void:
 	await frames()
 	var game = current_scene
 	check(game.controls.pads.size() == 0, "nincs képernyős gomb (érintéssel céloz)")
-	check(game.panel != null and game.panel.get_child_count() == 5, "pályaválasztó: cím, szöveg, 3 pálya")
+	check(game.panel != null and game.panel.find_children("Btn*", "Button", true, false).size() == 3, "pályaválasztó: 3 pálya")
 	game.start_level(0)
 	for i in 120:
 		game._process(1.0 / 60.0)
@@ -185,6 +317,9 @@ func _run() -> void:
 	check(game.lives == 2 and game.state == game.State.PLAY, "egy élet elveszett, a pálya újraindult")
 	router.back_to_menu()
 	await frames()
+
+	await test_ball_game(router, save)
+	check(sections_done == 2, "minden tesztszakasz végigfutott (szkripthiba nélkül)")
 
 	print("\n%s (%d hiba)" % ["SIKERES" if failures == 0 else "SIKERTELEN", failures])
 	quit(1 if failures else 0)

@@ -1,7 +1,7 @@
 extends Control
 ## Főmenü: játékkártyák és hangbeállítások. A felület kódból épül.
 
-const VERSION := "v0.2.0"
+const VERSION := "v0.3.0"
 
 
 func _ready() -> void:

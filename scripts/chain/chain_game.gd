@@ -43,7 +43,7 @@ var press_on_shooter := false
 var _shot_exploded := false
 
 var ui := CanvasLayer.new()
-var panel: VBoxContainer
+var panel: Control
 var snd := {}
 var font := ThemeDB.fallback_font
 
@@ -375,30 +375,7 @@ func _clear_panel() -> void:
 
 func _show_panel(title: String, text: String, buttons: Array) -> void:
 	_clear_panel()
-	panel = VBoxContainer.new()
-	panel.set_anchors_preset(Control.PRESET_FULL_RECT)
-	panel.alignment = BoxContainer.ALIGNMENT_CENTER
-	panel.add_theme_constant_override("separation", 18)
-	ui.add_child(panel)
-	for t in [[title, 56], [text, 30]]:
-		var l := Label.new()
-		l.text = t[0]
-		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		l.add_theme_font_size_override("font_size", t[1])
-		panel.add_child(l)
-	for b: Array in buttons:
-		var btn := Button.new()
-		btn.name = "Btn%d" % panel.get_child_count()
-		btn.text = b[0]
-		btn.disabled = b.size() > 2 and b[2]
-		btn.custom_minimum_size = Vector2(520, 76)
-		btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-		btn.focus_mode = Control.FOCUS_NONE
-		btn.add_theme_font_size_override("font_size", 32)
-		btn.pressed.connect(func() -> void:
-			Audio.play_sfx(Audio.click)
-			b[1].call())
-		panel.add_child(btn)
+	panel = GamePanel.make(ui, title, text, buttons)
 
 
 # ---------------------------------------------------------------- bemenet
