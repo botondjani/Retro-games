@@ -18,7 +18,7 @@ Kimenet: `build/retro-games.apk` (debug, arm64). Az első futás letölti a Godo
 
 ## Felépítés
 
-- `scripts/core/` – közös alap (autoloadok): `Save` (JSON-mentés), `Actions` (bemeneti akciók), `Audio` (hang), `Router` (jelenetváltás, Android vissza gomb); `games.gd` a játéklista.
+- `scripts/core/` – közös alap (autoloadok): `Save` (JSON-mentés), `Actions` (bemeneti akciók), `Audio` (hang és zene; a hangokat a `Synth` generálja, a dallamok a `music.gd`-ben), `Router` (jelenetváltás, Android vissza gomb); `games.gd` a játéklista.
 - `scripts/ui/touch_controls.gd` – képernyős D-pad és A/B gombok, többujjas érintéssel.
 - `scenes/menu.tscn` – főmenü.
 - `scripts/chain/` – golyólövő: `chain_model.gd` (lánclogika, rajzolás nélkül), `chain_levels.gd` (pályák), `chain_game.gd` (jelenet).

@@ -393,6 +393,16 @@ func _run() -> void:
 	print("Menü")
 	change_scene_to_file("res://scenes/menu.tscn")
 	await frames()
+	print("Hang és zene")
+	check(absf(Synth.freq("A4") - 440.0) < 0.01 and absf(Synth.freq("C#5") - 554.37) < 0.1, "hangjegy-frekvenciák")
+	for id: String in Music.SONGS:
+		var w := Music.get_song(id)
+		check(w.loop_mode == AudioStreamWAV.LOOP_FORWARD and w.data.size() > Synth.RATE * 2 * 8, "zene: %s (ismétlődő, %d mp)" % [id, w.data.size() / 2 / Synth.RATE])
+	var audio: Node = root.get_node("Audio")
+	var t0 := Time.get_ticks_msec()
+	while audio._music.stream == null and Time.get_ticks_msec() - t0 < 5000:  # háttérszálon renderel
+		await process_frame
+	check(audio._song_id == "menu" and audio._music.stream is AudioStreamWAV, "a menüben a menü zenéje szól")
 	for g: Dictionary in Games.LIST:
 		check(current_scene.find_child("Game_" + g.id, true, false) != null, "kártya: " + g.title)
 

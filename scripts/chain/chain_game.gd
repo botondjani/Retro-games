@@ -49,6 +49,7 @@ var font := ThemeDB.fallback_font
 
 
 func _ready() -> void:
+	Audio.play_song("chain")
 	controls = TouchControls.new()
 	controls.dpad = TouchControls.DPad.NONE
 	controls.buttons = []
@@ -56,10 +57,11 @@ func _ready() -> void:
 	ui.layer = 5
 	add_child(ui)
 	snd = {
-		"shoot": Audio.tone(320.0, 0.05), "hit": Audio.tone(200.0, 0.04),
-		"pop": Audio.tone(660.0, 0.12), "coin": Audio.tone(1320.0, 0.1),
-		"power": Audio.tone(990.0, 0.2), "heart": Audio.tone(70.0, 0.15, 0.9),
-		"full": Audio.tone(1046.0, 0.3), "die": Audio.tone(140.0, 0.6), "swap": Audio.tone(500.0, 0.03),
+		"shoot": Synth.sfx("square", 520.0, 260.0, 0.07, 0.2), "hit": Synth.sfx("noise", 0.0, 0.0, 0.04, 0.2),
+		"pop": Synth.sfx("square", 600.0, 1200.0, 0.12, 0.2), "coin": Synth.jingle(["E6", "B6"], 0.06, "square", 0.18),
+		"power": Synth.sfx("tri", 300.0, 1200.0, 0.3), "heart": Synth.sfx("sine", 90.0, 50.0, 0.15, 0.8),
+		"full": Synth.jingle(["C5", "E5", "G5", "C6"], 0.08), "die": Synth.sfx("saw", 400.0, 60.0, 0.8, 0.3),
+		"swap": Synth.sfx("tri", 700.0, 900.0, 0.04, 0.3),
 	}
 	get_viewport().size_changed.connect(_layout)
 	_layout()
@@ -286,7 +288,7 @@ func _on_exploded(removed: Array, lvl: int) -> void:
 	center /= removed.size()
 	var pts := removed.size() * 10 + (lvl - 1) * 100
 	_add_points(pts, center, ("Kombó x%d  +%d" % [lvl, pts]) if lvl > 1 else "+%d" % pts)
-	var pop: AudioStreamWAV = snd.pop if lvl == 1 else Audio.tone(660.0 * pow(1.19, lvl - 1), 0.14)
+	var pop: AudioStreamWAV = snd.pop if lvl == 1 else Synth.sfx("square", 600.0 * pow(1.12, lvl - 1), 1200.0 * pow(1.12, lvl - 1), 0.12, 0.2)
 	Audio.play_sfx(pop)
 
 

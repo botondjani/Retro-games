@@ -7,6 +7,7 @@ var click: AudioStreamWAV
 
 var _sfx: Array[AudioStreamPlayer] = []
 var _music := AudioStreamPlayer.new()
+var _song_id := ""
 
 
 func _ready() -> void:
@@ -17,8 +18,9 @@ func _ready() -> void:
 		var p := AudioStreamPlayer.new()
 		add_child(p)
 		_sfx.append(p)
+	_music.volume_db = -6.0
 	add_child(_music)
-	click = tone(880.0, 0.06)
+	click = Synth.sfx("pulse", 900.0, 1200.0, 0.05, 0.2)
 
 
 func play_sfx(stream: AudioStream) -> void:
@@ -37,7 +39,24 @@ func play_music(stream: AudioStream) -> void:
 		_music.play()
 
 
+## Zene név szerint (Music.SONGS); az első rendereléskor háttérszálon készül, hogy ne akadjon a kép.
+func play_song(id: String) -> void:
+	if id == _song_id:
+		return
+	_song_id = id
+	_music.stop()
+	WorkerThreadPool.add_task(func() -> void:
+		var wav := Music.get_song(id)
+		_song_ready.call_deferred(id, wav))
+
+
+func _song_ready(id: String, wav: AudioStreamWAV) -> void:
+	if id == _song_id:
+		play_music(wav)
+
+
 func stop_music() -> void:
+	_song_id = ""
 	_music.stop()
 
 
@@ -53,19 +72,3 @@ func set_music(on: bool) -> void:
 		_music.stop()
 	elif _music.stream:
 		_music.play()
-
-
-## Rövid, lecsengő szinuszhang kódból (amíg nincsenek hangfájlok).
-static func tone(freq: float, duration: float, volume := 0.4) -> AudioStreamWAV:
-	var rate := 22050
-	var n := int(rate * duration)
-	var bytes := PackedByteArray()
-	bytes.resize(n * 2)
-	for i in n:
-		var env := 1.0 - float(i) / n
-		bytes.encode_s16(i * 2, int(sin(TAU * freq * i / rate) * env * volume * 32767.0))
-	var wav := AudioStreamWAV.new()
-	wav.format = AudioStreamWAV.FORMAT_16_BITS
-	wav.mix_rate = rate
-	wav.data = bytes
-	return wav

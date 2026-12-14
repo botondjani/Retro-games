@@ -5,6 +5,7 @@ const VERSION := "v0.4.0"
 
 
 func _ready() -> void:
+	Audio.play_song("menu")
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	var bg := ColorRect.new()
 	bg.color = Color("#141826")

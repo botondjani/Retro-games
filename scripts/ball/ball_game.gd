@@ -42,6 +42,7 @@ var font := ThemeDB.fallback_font
 
 
 func _ready() -> void:
+	Audio.play_song("ball")
 	var sky := CanvasLayer.new()
 	sky.layer = -1
 	var bg := ColorRect.new()
@@ -61,9 +62,11 @@ func _ready() -> void:
 	hud.add_theme_constant_override("outline_size", 6)
 	ui.add_child(hud)
 	snd = {
-		"jump": Audio.tone(440.0, 0.06), "egg": Audio.tone(1180.0, 0.08), "form": Audio.tone(780.0, 0.2),
-		"spring": Audio.tone(560.0, 0.15), "crate": Audio.tone(160.0, 0.12, 0.6), "stomp": Audio.tone(300.0, 0.1),
-		"check": Audio.tone(880.0, 0.25), "die": Audio.tone(130.0, 0.5), "win": Audio.tone(1046.0, 0.4),
+		"jump": Synth.sfx("square", 300.0, 600.0, 0.1, 0.18), "egg": Synth.jingle(["A5", "E6"], 0.05, "pulse", 0.2),
+		"form": Synth.sfx("tri", 200.0, 900.0, 0.25), "spring": Synth.sfx("square", 200.0, 1000.0, 0.18, 0.18),
+		"crate": Synth.sfx("noise", 0.0, 0.0, 0.15, 0.35), "stomp": Synth.sfx("square", 400.0, 100.0, 0.1, 0.22),
+		"check": Synth.jingle(["C5", "G5", "C6"], 0.07), "die": Synth.sfx("saw", 500.0, 50.0, 0.6, 0.3),
+		"win": Synth.jingle(["C5", "E5", "G5", "C6", "G5", "C6"], 0.09),
 	}
 	show_select()
 

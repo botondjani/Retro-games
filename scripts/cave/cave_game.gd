@@ -25,6 +25,7 @@ var snd := {}
 
 
 func _ready() -> void:
+	Audio.play_song("cave")
 	var bgl := CanvasLayer.new()
 	bgl.layer = -1
 	var bg := ColorRect.new()
@@ -52,11 +53,14 @@ func _ready() -> void:
 	msg.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
 	msg.position.y = 64
 	snd = {
-		"dig": Audio.tone(220.0, 0.04, 0.4), "push": Audio.tone(140.0, 0.08, 0.6), "land": Audio.tone(90.0, 0.1, 0.7),
-		"gem": Audio.tone(1320.0, 0.08), "red": Audio.tone(1760.0, 0.2), "item": Audio.tone(880.0, 0.15),
-		"door": Audio.tone(330.0, 0.2), "hurt": Audio.tone(180.0, 0.15), "die": Audio.tone(110.0, 0.5),
-		"kill": Audio.tone(260.0, 0.12), "break": Audio.tone(150.0, 0.15, 0.7), "swing": Audio.tone(500.0, 0.04, 0.4),
-		"deny": Audio.tone(200.0, 0.1, 0.5), "check": Audio.tone(990.0, 0.25), "win": Audio.tone(1046.0, 0.4),
+		"dig": Synth.sfx("noise", 0.0, 0.0, 0.05, 0.12), "push": Synth.sfx("square", 90.0, 70.0, 0.08, 0.18),
+		"land": Synth.sfx("sine", 120.0, 40.0, 0.12, 0.6), "gem": Synth.jingle(["B5", "E6"], 0.05, "pulse", 0.2),
+		"red": Synth.jingle(["E6", "G#6", "B6", "E7"], 0.05, "pulse", 0.2), "item": Synth.jingle(["C5", "G5"], 0.07),
+		"door": Synth.sfx("square", 200.0, 400.0, 0.2, 0.18), "hurt": Synth.sfx("square", 300.0, 120.0, 0.15, 0.22),
+		"die": Synth.sfx("saw", 400.0, 50.0, 0.6, 0.3), "kill": Synth.sfx("square", 500.0, 100.0, 0.15, 0.22),
+		"break": Synth.sfx("noise", 0.0, 0.0, 0.2, 0.3), "swing": Synth.sfx("tri", 800.0, 300.0, 0.06, 0.25),
+		"deny": Synth.sfx("square", 150.0, 140.0, 0.12, 0.18), "check": Synth.jingle(["C5", "G5", "C6"], 0.07),
+		"win": Synth.jingle(["D5", "F5", "A5", "D6"], 0.1),
 	}
 	show_select()
 
