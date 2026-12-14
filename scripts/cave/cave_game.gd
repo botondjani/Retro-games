@@ -3,10 +3,13 @@ extends Node2D
 
 const T := 48.0
 
-enum State { SELECT, PLAY, DONE }
+enum State { SELECT, PLAY, DONE, EDIT }
 
 var state := State.SELECT
 var level_idx := 0
+var level_name := ""
+var custom := false  # a szerkesztőből indított saját pálya
+var editor := CaveEditor.new()
 var model: CaveModel
 var world := Node2D.new()
 var camera := Camera2D.new()
@@ -31,6 +34,7 @@ func _ready() -> void:
 	var bg := ColorRect.new()
 	bg.color = Color("#14100c")
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE  # a szerkesztőben a rácsra koppintás jusson át
 	bgl.add_child(bg)
 	add_child(bgl)
 	world.draw.connect(_draw_world)
@@ -42,6 +46,11 @@ func _ready() -> void:
 	add_child(controls)
 	ui.layer = 5
 	add_child(ui)
+	editor.visible = false
+	editor.changed.connect(_preview)
+	editor.play_requested.connect(play_custom)
+	editor.closed.connect(show_slots)
+	add_child(editor)
 	for l: Label in [hud, msg]:
 		l.add_theme_color_override("font_outline_color", Color.BLACK)
 		l.add_theme_constant_override("outline_size", 6)
@@ -77,24 +86,86 @@ static func count_red(i: int) -> int:
 
 
 func start_level(i: int) -> void:
-	_clear_panel()
 	level_idx = i
+	custom = false
 	var L: Dictionary = CaveLevels.LEVELS[i]
-	model = CaveModel.new()
-	model.load_level(L.map, L)
+	_start(L.map, L, L.name)
+
+
+func play_custom() -> void:
+	custom = true
+	_start(editor.rows, {"required": editor.required}, "Saját pálya %d" % (editor.slot + 1))
+
+
+func _start(rows: Array, meta: Dictionary, title: String) -> void:
+	_clear_panel()
+	_set_editing(false)
+	level_name = title
+	_load_model(rows, meta)
 	model.event.connect(_on_event)
-	anim_from = model.player
-	anim_to = model.player
-	anim_t = 1.0
 	fx.clear()
 	msg.text = ""
 	state = State.PLAY
-	_update_camera(true)
 	_update_hud()
+
+
+func _load_model(rows: Array, meta: Dictionary) -> void:
+	model = CaveModel.new()
+	model.load_level(rows, meta)
+	anim_from = model.player
+	anim_to = model.player
+	anim_t = 1.0
+	_update_camera(true)
+
+
+func _set_editing(on: bool) -> void:
+	editor.visible = on
+	controls.visible = not on
+
+
+# ---------------------------------------------------------------- pályaszerkesztő
+
+
+func show_slots() -> void:
+	_clear_panel()
+	_set_editing(false)
+	state = State.SELECT
+	model = null
+	hud.text = ""
+	world.queue_redraw()
+	var buttons := []
+	for i in 3:
+		buttons.append(["%d. saját pálya   (%s)" % [i + 1, "mentve" if CaveEditor.has_slot(i) else "üres"], open_editor.bind(i)])
+	buttons.append(["Vissza", show_select])
+	panel = GamePanel.make(ui, "Pályaszerkesztő", "Saját pálya 16×10-es rácson; a Próba gombbal kipróbálható", buttons)
+
+
+func open_editor(i: int) -> void:
+	_clear_panel()
+	state = State.EDIT
+	_set_editing(true)
+	msg.text = ""
+	editor.open(i)
+
+
+func _preview() -> void:
+	_load_model(editor.rows, {"required": editor.required})
+	hud.text = "Saját pálya %d – szerkesztés" % (editor.slot + 1)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if state != State.EDIT:
+		return
+	var down: bool = event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT
+	var drag: bool = event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_LEFT
+	if down or drag:
+		var local: Vector2 = world.make_input_local(event).position
+		editor.paint(Vector2i((local / T).floor()))
 
 
 func show_select() -> void:
 	_clear_panel()
+	_set_editing(false)
 	state = State.SELECT
 	model = null
 	hud.text = ""
@@ -107,12 +178,17 @@ func show_select() -> void:
 		var info := "piros: %d/%d" % [best, count_red(i)] if best >= 0 else "még nincs teljesítve"
 		var label := "%d. %s   (%s)" % [i + 1, CaveLevels.LEVELS[i].name, info]
 		buttons.append([label if i < unlocked else "%d. zárva" % (i + 1), start_level.bind(i), i >= unlocked])
+	buttons.append(["Pályaszerkesztő", show_slots])
 	panel = GamePanel.make(ui, "Kincsbarlang", "Válassz pályát", buttons)
 
 
 func _win() -> void:
 	state = State.DONE
 	Audio.play_sfx(snd.win)
+	if custom:
+		panel = GamePanel.make(ui, "Kijutottál!", "Lila: %d   •   Piros: %d" % [model.purple, model.red], [
+			["Vissza a szerkesztőbe", open_editor.bind(editor.slot)], ["Újra", play_custom]])
+		return
 	var key := "best_%d" % level_idx
 	if model.red > int(Save.get_value("cave", key, -1)):
 		Save.set_value("cave", key, model.red)
@@ -127,6 +203,10 @@ func _win() -> void:
 
 func _game_over() -> void:
 	state = State.DONE
+	if custom:
+		panel = GamePanel.make(ui, "Vége a játéknak", "Elfogytak az életek.", [
+			["Vissza a szerkesztőbe", open_editor.bind(editor.slot)], ["Újra", play_custom]])
+		return
 	panel = GamePanel.make(ui, "Vége a játéknak", "Elfogytak az életek.", [
 		["Újra", start_level.bind(level_idx)], ["Pályaválasztó", show_select]])
 
@@ -236,7 +316,7 @@ func _update_hud() -> void:
 	if model.has_hammer:
 		extra += "   Kalapács"
 	hud.text = "%s    Lila: %d/%d    Piros: %d    Erő: %d/%d    Élet: %d%s" % [
-		CaveLevels.LEVELS[level_idx].name, model.purple, model.required, model.red,
+		level_name, model.purple, model.required, model.red,
 		maxi(model.hp, 0), CaveModel.MAX_HP, maxi(model.lives, 0), extra]
 
 
@@ -251,6 +331,10 @@ func _update_camera(snap: bool) -> void:
 	var r := TouchControls.RADIUS
 	var left: float = controls.pads.move_right.position.x + r + 8.0
 	var right: float = controls.pads.action_b.position.x - r - 8.0
+	if state == State.EDIT:
+		var fx_: Vector2 = editor.free_x(vp.x)
+		left = fx_.x
+		right = fx_.y
 	var free := Rect2(left, 60.0, right - left, vp.y - 68.0)
 	var size := Vector2(model.w, model.h) * T
 	var z := clampf(minf(free.size.x / size.x, free.size.y / size.y), 0.75, 1.0)

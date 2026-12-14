@@ -23,6 +23,6 @@ Kimenet: `build/retro-games.apk` (debug, arm64). Az első futás letölti a Godo
 - `scenes/menu.tscn` – főmenü.
 - `scripts/chain/` – golyólövő: `chain_model.gd` (lánclogika, rajzolás nélkül), `chain_levels.gd` (pályák), `chain_game.gd` (jelenet).
 - `scripts/ball/` – labdás platformer: `ball_levels.gd` (pályák szöveges rácsként, jelmagyarázattal), `ball_player.gd` (labda, 3 forma), `ball_game.gd` (jelenet).
-- `scripts/cave/` – rácsos puzzle: `cave_model.gd` (kövek, ellenfelek, kulcsok, ellenőrzőpont; rajzolás nélkül, jelmagyarázattal), `cave_levels.gd` (pályák és ellenőrzött megoldásaik), `cave_game.gd` (jelenet).
+- `scripts/cave/` – rácsos puzzle: `cave_model.gd` (kövek, ellenfelek, kulcsok, ellenőrzőpont; rajzolás nélkül, jelmagyarázattal), `cave_levels.gd` (pályák és ellenőrzött megoldásaik), `cave_game.gd` (jelenet), `cave_editor.gd` (pályaszerkesztő, 3 mentési hely).
 - `scripts/ui/game_panel.gd` – közös menüpanel a játékokhoz.
 - `tests/balance_bot.gd` – automata játékos a pályák hangolásához (`CD=0.6` = lövésköz másodpercben).

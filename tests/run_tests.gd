@@ -346,7 +346,7 @@ func test_cave_game(router: Node, save: Node) -> void:
 	await frames()
 	var game = current_scene
 	check(game.controls.pads.size() == 6, "4 irány + A + B gomb")
-	check(game.panel != null and game.panel.find_children("Btn*", "Button", true, false).size() == 6, "pályaválasztó: 6 pálya")
+	check(game.panel != null and game.panel.find_children("Btn*", "Button", true, false).size() == 7, "pályaválasztó: 6 pálya + szerkesztő")
 	game.start_level(0)
 	var start: Vector2i = game.model.player
 	for i in 20:
@@ -368,6 +368,34 @@ func test_cave_game(router: Node, save: Node) -> void:
 	game.model.return_to_checkpoint()
 	game.step(1.0 / 60.0, Vector2i.ZERO, false, false)
 	check(game.state == game.State.DONE and game.panel != null, "elfogyott élet -> vége panel")
+
+	print("Kincsbarlang pályaszerkesztő")
+	game.show_slots()
+	game.open_editor(2)
+	var ed = game.editor
+	check(game.state == game.State.EDIT and ed.visible and not game.controls.visible, "szerkesztő nyitva, D-pad rejtve")
+	ed.rows = ed.blank()
+	ed.tile = "#"
+	check(not ed.paint(Vector2i(0, 3)) and not ed.paint(Vector2i(1, 1)), "keret és Start nem írható felül")
+	check(ed.paint(Vector2i(5, 3)) and ed.rows[3][5] == "#", "fal lerakva")
+	ed.tile = "P"
+	ed.paint(Vector2i(2, 1))
+	check(ed.rows[1][2] == "P" and ed.rows[1][1] == "." and "".join(ed.rows).count("P") == 1, "Start áthelyezve (egyetlen)")
+	ed.tile = "v"
+	ed.paint(Vector2i(3, 1))
+	ed.set_required(5)
+	check(ed.required == 1, "kell: legfeljebb az összes lila (1)")
+	check(game.model.object_at(Vector2i(3, 1)) == "v", "az előnézet követi a szerkesztést")
+	ed.find_child("Próba", true, false).pressed.emit()
+	check(game.state == game.State.PLAY and game.custom and game.controls.visible, "Próba: játék indul")
+	check(save.get_value("cave_custom", "map_2") != null, "a pálya mentve")
+	cave_play(game.model, "R" + "R".repeat(11) + "D".repeat(7))
+	game.step(1.0 / 60.0, Vector2i.ZERO, false, false)
+	check(game.state == game.State.DONE and game.panel.find_child("Btn0", true, false).text == "Vissza a szerkesztőbe", "saját pálya teljesítve")
+	game.open_editor(2)
+	check(ed.rows[1][3] == "v" and ed.required == 1, "mentett pálya visszatöltve")
+	ed.find_child("Kész", true, false).pressed.emit()
+	check(game.panel != null and game.panel.find_child("Btn2", true, false).text.contains("mentve"), "mentési hely jelölve")
 	router.back_to_menu()
 	await frames()
 	sections_done += 1
