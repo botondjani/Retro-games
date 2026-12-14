@@ -96,8 +96,10 @@ static func draw_sphere(ci: CanvasItem, p: Vector2, r: float, color: Color, shin
 	ci.draw_texture_rect(tex, Rect2(p - Vector2(s, s) * 0.5, Vector2(s, s)), false)
 
 
+## Egyetlen fehér textúra, a színt modulálással kapja: így tetszőleges (akár képkockánként
+## változó) szín sem hoz létre új textúrát a gyorsítótárban.
 static func draw_glow(ci: CanvasItem, p: Vector2, r: float, color: Color) -> void:
-	ci.draw_texture_rect(glow(color, 64), Rect2(p - Vector2(r, r), Vector2(r, r) * 2.0), false)
+	ci.draw_texture_rect(glow(Color.WHITE, 64), Rect2(p - Vector2(r, r), Vector2(r, r) * 2.0), false, color)
 
 
 ## Kontúros szöveg (pontfelirat, HUD).

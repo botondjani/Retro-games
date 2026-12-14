@@ -21,6 +21,20 @@ float near_h(float lx) {
 	return size.y * (0.78 - 0.12 * noise1(x2 + 7.0) - 0.04 * noise1(x2 * 3.1));
 }
 
+vec3 tree(vec3 col, float lx, float py, float id) {
+	float has = step(0.45, hash(id * 3.7));  // nem minden cellában van fa
+	float tx = id * 180.0 + 40.0 + hash(id + 3.1) * 100.0;
+	float g = near_h(tx);
+	float cr = 20.0 + hash(id + 9.2) * 10.0;
+	vec2 cc = vec2(tx, g - 26.0 - cr * 0.6);
+	vec3 leaf = hill_near * (0.82 + 0.1 * smoothstep(cr, -cr, (lx - tx) + (py - cc.y)));
+	float trunk = step(abs(lx - tx), 3.0) * step(cc.y, py) * step(py, g + 4.0);
+	col = mix(col, vec3(0.36, 0.25, 0.16), trunk * has);
+	col = mix(col, leaf, (1.0 - smoothstep(cr - 1.0, cr + 1.0, length(vec2(lx, py) - cc))) * has);
+	col = mix(col, leaf * 1.06, (1.0 - smoothstep(cr * 0.7 - 1.0, cr * 0.7 + 1.0, length(vec2(lx, py) - cc - vec2(cr * 0.55, cr * 0.25)))) * has);
+	return col;
+}
+
 void fragment() {
 	vec2 px = UV * size;
 	vec3 col = mix(top, bottom, smoothstep(0.0, 0.85, UV.y));
@@ -40,21 +54,12 @@ void fragment() {
 	col = mix(col, mix(hill_far, bottom, 0.25 * smoothstep(h1 + 200.0, h1, px.y)), smoothstep(h1 - 1.0, h1 + 1.0, px.y));
 	float lx = px.x + cam.x * 0.4;
 	float h2 = near_h(lx);
-	// fák a közeli dombokon (kerek lombkorona, törzs), cellánként véletlenszerűen
+	// fák a közeli dombokon: a szomszédos 3 cella fáját nézzük (ciklus és continue nélkül,
+	// mert egyes telefonos GPU-meghajtók ezt rosszul kezelik)
 	float tc = floor(lx / 180.0);
-	for (float k = -1.0; k <= 1.0; k += 1.0) {
-		float id = tc + k;
-		if (hash(id * 3.7) < 0.45) continue;
-		float tx = id * 180.0 + 40.0 + hash(id + 3.1) * 100.0;
-		float g = near_h(tx);
-		float cr = 20.0 + hash(id + 9.2) * 10.0;
-		vec2 cc = vec2(tx, g - 26.0 - cr * 0.6);
-		vec3 leaf = hill_near * (0.82 + 0.1 * smoothstep(cr, -cr, (lx - tx) + (px.y - cc.y)));
-		float trunk = step(abs(lx - tx), 3.0) * step(cc.y, px.y) * step(px.y, g + 4.0);
-		col = mix(col, vec3(0.36, 0.25, 0.16), trunk);
-		col = mix(col, leaf, 1.0 - smoothstep(cr - 1.0, cr + 1.0, length(vec2(lx, px.y) - cc)));
-		col = mix(col, leaf * 1.06, 1.0 - smoothstep(cr * 0.7 - 1.0, cr * 0.7 + 1.0, length(vec2(lx, px.y) - cc - vec2(cr * 0.55, cr * 0.25))));
-	}
+	col = tree(col, lx, px.y, tc - 1.0);
+	col = tree(col, lx, px.y, tc);
+	col = tree(col, lx, px.y, tc + 1.0);
 	col = mix(col, hill_near * (1.0 - 0.25 * smoothstep(h2, h2 + 220.0, px.y)), smoothstep(h2 - 1.0, h2 + 1.0, px.y));
 	COLOR = vec4(col, 1.0);
 }

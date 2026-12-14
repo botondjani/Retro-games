@@ -57,7 +57,10 @@ func draw(ci: CanvasItem) -> void:
 				ci.draw_rect(Rect2(-s * 0.5, -s * 0.35, s, s * 0.7), col)
 				ci.draw_set_transform(Vector2.ZERO)
 			Kind.TEXT:
-				var pop := 1.0 + 0.35 * maxf(0.0, (k - 0.8) / 0.2)  # megjelenéskor kicsit "kiugrik"
-				Gfx.text(ci, q.p + Vector2(-150, 0), q.text, int(q.size * pop), col, HORIZONTAL_ALIGNMENT_CENTER, 300)
+				# megjelenéskor kicsit "kiugrik"; méretezés transzformmal, hogy ne keletkezzen sok betűméret-gyorsítótár
+				var pop := 1.0 + 0.35 * maxf(0.0, (k - 0.8) / 0.2)
+				ci.draw_set_transform(q.p, 0.0, Vector2(pop, pop))
+				Gfx.text(ci, Vector2(-150, 0), q.text, int(q.size), col, HORIZONTAL_ALIGNMENT_CENTER, 300)
+				ci.draw_set_transform(Vector2.ZERO)
 			Kind.RING:
 				ci.draw_arc(q.p, q.size * (1.0 - k * k), 0, TAU, 32, col, 3.0 + 5.0 * k, true)

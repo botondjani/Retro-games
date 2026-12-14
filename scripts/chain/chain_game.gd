@@ -330,7 +330,7 @@ func _add_points(pts: int, at: Vector2, text: String) -> void:
 	score += pts
 	level_score += pts
 	if text != "":
-		parts.text(at, text, Style.ACCENT if pts < 300 else Color("#7dffb0"), 30.0 + minf(pts / 40.0, 18.0))
+		parts.text(at, text, Style.ACCENT if pts < 300 else Color("#7dffb0"), 32.0 if pts < 200 else 44.0)
 	if model.spawning and level_score >= level.target:
 		model.spawning = false
 		Audio.play_sfx(snd.full)
