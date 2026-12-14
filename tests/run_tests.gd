@@ -227,6 +227,151 @@ func test_ball_game(router: Node, save: Node) -> void:
 	sections_done += 1
 
 
+
+func cave(rows: Array, meta := {}) -> CaveModel:
+	var m := CaveModel.new()
+	m.load_level(rows, meta)
+	return m
+
+
+func cave_wait(m: CaveModel, sec: float) -> void:
+	for i in int(sec / 0.05):
+		m.update(0.05, Vector2i.ZERO)
+
+
+## Lépéssor lejátszása (U/D/L/R lépés, A kalapács, W várakozás), lépésenként 0,2 mp idővel.
+func cave_play(m: CaveModel, moves: String) -> void:
+	var dirs := {"U": Vector2i.UP, "D": Vector2i.DOWN, "L": Vector2i.LEFT, "R": Vector2i.RIGHT}
+	for ch in moves:
+		if dirs.has(ch):
+			m.try_move(dirs[ch])
+		elif ch == "A":
+			m.use_hammer()
+		cave_wait(m, 0.2)
+		if m.state != "play":
+			return
+
+
+func test_cave_model() -> void:
+	print("Kincsbarlang modell")
+	var R := Vector2i.RIGHT
+	var m := cave(["#####", "#.O.#", "#...#", "#P..#", "#####"])
+	cave_wait(m, 0.5)
+	check(m.object_at(Vector2i(2, 3)) == "O", "a kő leesik a talajig")
+	m = cave(["######", "#.O.P#", "#.O.##", "######"])
+	cave_wait(m, 0.5)
+	check(m.object_at(Vector2i(1, 2)) == "O", "a kő legurul a másik kőről")
+	m = cave(["#####", "#.O.#", "#.:.#", "#P..#", "#####"])
+	cave_wait(m, 0.5)
+	check(m.object_at(Vector2i(2, 1)) == "O", "a levél megtartja a követ")
+	m = cave(["#####", "#.O.#", "#...#", "#.P.#", "#####"])
+	cave_wait(m, 0.5)
+	check(m.state == "dead" and m.lives == 2, "a zuhanó kő agyonnyom")
+	m = cave(["#####", "#.O.#", "#.P.#", "#####"])
+	cave_wait(m, 0.5)
+	check(m.state == "play", "a nyugvó követ rövid ideig tartja a fej")
+	cave_wait(m, 0.7)
+	check(m.state == "dead", "túl sokáig tartva összenyom")
+	m = cave(["######", "#PO..#", "######"])
+	check(m.try_move(R) and m.object_at(Vector2i(3, 1)) == "O" and m.player == Vector2i(2, 1), "kő eltolása")
+	m = cave(["#####", "#PO##", "#####"])
+	check(not m.try_move(R) and m.player == Vector2i(1, 1), "fal előtti kő nem tolható")
+	m = cave(["#####", "#P:.#", "#####"])
+	m.try_move(R)
+	check(m.terrain_at(Vector2i(2, 1)) == ".", "levél átásása")
+	m = cave(["######", "#PgG.#", "######"])
+	m.try_move(R)
+	check(m.keys.G == 1, "kulcs felvéve")
+	check(m.try_move(R) and m.terrain_at(Vector2i(3, 1)) == "." and m.keys.G == 0, "ajtó kinyitva a kulccsal")
+	m = cave(["#####", "#PI.#", "#####"])
+	check(not m.try_move(R), "kulcs nélkül zárva")
+	m = cave(["#####", "#Pc.#", "#####"], {"chests": ["r"]})
+	m.try_move(R)
+	check(m.player == Vector2i(1, 1) and m.object_at(Vector2i(2, 1)) == "r", "láda kinyitva, tartalma előkerül")
+	m.move_cd = 0.0
+	m.try_move(R)
+	check(m.red == 1, "piros gyémánt felvéve")
+	m = cave(["#####", "#PvX#", "#####"], {"required": 2})
+	m.try_move(R)
+	check(not m.try_move(R) and m.state == "play", "kevés gyémánttal zárva a kijárat")
+	m.required = 1
+	check(m.try_move(R) and m.state == "won", "elég gyémánttal kijutás")
+	m = cave(["#######", "#P_=..#", "#######"])
+	m.try_move(R)
+	m.update(0.01, Vector2i.ZERO)
+	check(m.gates_open, "nyomólap nyitja a rácsot")
+	check(m.try_move(R), "át lehet menni a nyitott rácson")
+	m.update(0.01, Vector2i.ZERO)
+	check(m.gates_open, "a rácson állva nem csukódik rá")
+	m.try_move(R)
+	m.update(0.01, Vector2i.ZERO)
+	check(not m.gates_open, "lap elengedve a rács bezárul")
+	m = cave(["######", "#PH%.#", "######"])
+	m.try_move(R)
+	m.use_hammer()
+	check(m.has_hammer and m.terrain_at(Vector2i(3, 1)) == ".", "kalapács töri a repedt falat")
+	m = cave(["#######", "#PHS..#", "#######"])
+	m.try_move(R)
+	m.use_hammer()
+	check(m.enemies[0].alive == false, "kalapács legyőzi a kígyót")
+	m = cave(["########", "#P..S..#", "########"])
+	cave_wait(m, 2.0)
+	check(m.hp < CaveModel.MAX_HP, "a kígyó megsebez")
+	m = cave(["#####", "#Pf.#", "#####"])
+	m.try_move(R)
+	m.update(0.01, Vector2i.ZERO)
+	check(m.hp == CaveModel.MAX_HP - 1, "az égő tűzcsapda sebez")
+	m = cave(["#####", "#P^.#", "#####"])
+	m.try_move(R)
+	check(m.hp == CaveModel.MAX_HP - 1, "a tüske sebez")
+	m = cave(["######", "#P@v.#", "######"])
+	m.try_move(R)
+	m.move_cd = 0.0
+	m.try_move(R)
+	check(m.purple == 1, "gyémánt felvéve az ellenőrzőpont után")
+	m.return_to_checkpoint()
+	check(m.lives == 2 and m.player == Vector2i(2, 1) and m.purple == 0 and m.object_at(Vector2i(3, 1)) == "v",
+		"visszatérés az ellenőrzőponthoz: állapot visszaáll, egy élet elfogy")
+	for i in CaveLevels.LEVELS.size():
+		var L: Dictionary = CaveLevels.LEVELS[i]
+		m = cave(L.map, L)
+		cave_play(m, L.solution)
+		check(m.state == "won" and m.purple >= m.required, "%d. pálya megoldása végigjátszható" % (i + 1))
+	sections_done += 1
+
+
+func test_cave_game(router: Node, save: Node) -> void:
+	print("Kincsbarlang jelenet")
+	router.open_game("cave")
+	await frames()
+	var game = current_scene
+	check(game.controls.pads.size() == 6, "4 irány + A + B gomb")
+	check(game.panel != null and game.panel.find_children("Btn*", "Button", true, false).size() == 3, "pályaválasztó: 3 pálya")
+	game.start_level(0)
+	var start: Vector2i = game.model.player
+	for i in 20:
+		game.step(1.0 / 60.0, Vector2i.DOWN, false, false)
+	check(game.model.player == start + Vector2i.DOWN, "lefelé lépés tartott iránnyal")
+	check(game.hud.text.contains("Lila: 0/6"), "HUD: " + game.hud.text)
+	game.step(1.0 / 60.0, Vector2i.ZERO, false, true)
+	check(game.model.lives == 2 and game.model.player == start, "B: vissza az ellenőrzőponthoz egy életért")
+	game.start_level(0)
+	cave_play(game.model, CaveLevels.LEVELS[0].solution)
+	game.step(1.0 / 60.0, Vector2i.ZERO, false, false)
+	check(game.state == game.State.DONE and game.panel != null, "pálya teljesítve -> panel")
+	check(int(save.get_value("cave", "unlocked", 1)) >= 2, "2. pálya feloldva")
+	game.show_select()
+	var b2: Button = game.panel.find_child("Btn1", true, false)
+	check(b2 != null and not b2.disabled, "2. pálya választható")
+	game.start_level(2)
+	game.model.lives = 1
+	game.model.return_to_checkpoint()
+	game.step(1.0 / 60.0, Vector2i.ZERO, false, false)
+	check(game.state == game.State.DONE and game.panel != null, "elfogyott élet -> vége panel")
+	router.back_to_menu()
+	await frames()
+	sections_done += 1
+
 func _initialize() -> void:
 	create_timer(30.0).timeout.connect(func() -> void:
 		print("IDŐTÚLLÉPÉS")
@@ -255,7 +400,7 @@ func _run() -> void:
 	var btn: Button = current_scene.find_child("Game_cave", true, false)
 	btn.pressed.emit()
 	await frames()
-	check(current_scene.scene_file_path == "res://scenes/controls_test.tscn", "játék megnyílt")
+	check(current_scene.scene_file_path == "res://scenes/cave_game.tscn", "játék megnyílt")
 	check(router.current_game == "cave", "aktuális játék: cave")
 
 	print("Érintéses vezérlés (4 irányú D-pad)")
@@ -272,7 +417,6 @@ func _run() -> void:
 	touch(a_pos, false, 1)
 	await frames()
 	check(not Input.is_action_pressed("move_left"), "bal irány felengedve")
-	check(int(save.get_value("cave", "test_presses", 0)) >= 1, "A lenyomás elmentve")
 
 	print("Vissza gomb")
 	root.propagate_notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
@@ -319,7 +463,9 @@ func _run() -> void:
 	await frames()
 
 	await test_ball_game(router, save)
-	check(sections_done == 2, "minden tesztszakasz végigfutott (szkripthiba nélkül)")
+	test_cave_model()
+	await test_cave_game(router, save)
+	check(sections_done == 4, "minden tesztszakasz végigfutott (szkripthiba nélkül)")
 
 	print("\n%s (%d hiba)" % ["SIKERES" if failures == 0 else "SIKERTELEN", failures])
 	quit(1 if failures else 0)
