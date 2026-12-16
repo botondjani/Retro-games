@@ -24,6 +24,18 @@ func _ready() -> void:
 	var prev := FileAccess.get_file_as_string(CRUMB)  # nincs fájl: ""
 	if prev.begins_with("RUN"):
 		crash_report = prev.substr(prev.find("\n") + 1).strip_edges() + _log_errors()
+	# A javított motor natív összeomláskor ide írja a hívási láncot (engine/README.md).
+	var native := FileAccess.get_file_as_string("user://crash.txt").strip_edges()
+	if native != "":
+		var lines := native.split("\n")
+		var frames := PackedStringArray()  # a motor saját kódja csak eltolásként, más könyvtár névvel
+		for l in lines.slice(1, 16):
+			frames.append(l.replace("libgodot_android.so+0x", ""))
+		var rows := PackedStringArray([lines[0]])
+		for i in range(0, frames.size(), 5):
+			rows.append(" ".join(frames.slice(i, i + 5)))
+		crash_report = (crash_report + "\n" + "\n".join(rows)).strip_edges()
+		DirAccess.remove_absolute("user://crash.txt")
 	_crumb(true)
 
 
