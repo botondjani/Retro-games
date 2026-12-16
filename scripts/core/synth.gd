@@ -170,7 +170,7 @@ static func song(bpm: float, steps_per_beat: int, tracks: Array) -> AudioStreamW
 		buf[j] = tanh(buf[j] * 1.4) * 0.9
 	var wav := to_wav(buf)
 	wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
-	wav.loop_end = buf.size()
+	wav.loop_end = buf.size() - 1  # a keverő a loop_end mintát is olvassa: buf.size() a pufferen túl lenne (Androidon összeomlás)
 	return wav
 
 

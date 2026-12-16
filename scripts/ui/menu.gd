@@ -1,7 +1,7 @@
 extends Control
 ## Főmenü: szintwave háttér, illusztrált játékkártyák és hangbeállítások. A felület kódból épül.
 
-const VERSION := "v0.10.2"
+const VERSION := "v0.10.3"
 
 var _bg: ColorRect
 

@@ -435,6 +435,8 @@ func _run() -> void:
 	for id: String in Music.SONGS:
 		var w := Music.get_song(id)
 		check(w.loop_mode == AudioStreamWAV.LOOP_FORWARD and w.data.size() > Synth.RATE * 2 * 8, "zene: %s (ismétlődő, %d mp)" % [id, w.data.size() / 2 / Synth.RATE])
+		# A keverő a loop_end mintát is kiolvassa: a puffer végén kell belül lennie (különben Androidon túlolvasás, összeomlás).
+		check(w.loop_end < w.data.size() / 2, "zene: %s ismétlési vége a pufferen belül" % id)
 	var audio: Node = root.get_node("Audio")
 	var t0 := Time.get_ticks_msec()
 	while audio._music.stream == null and Time.get_ticks_msec() - t0 < 5000:  # háttérszálon renderel
