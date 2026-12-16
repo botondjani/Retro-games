@@ -23,6 +23,25 @@ if [ ! -f "$TPL_DIR/android_debug.apk" ]; then
   mkdir -p "$TPL_DIR" && unzip -q -j -o "$DL/tpl.tpz" 'templates/android*' 'templates/version.txt' -d "$TPL_DIR"
 fi
 
+# Javított motor (lásd engine/README.md): a hivatalos sablonban kicseréljük az arm64 motorkönyvtárat.
+SO_XZ="$ROOT/engine/libgodot_android.template_debug.arm64.so.xz"
+if [ -f "$SO_XZ" ]; then
+  SUM="$(sha256sum "$SO_XZ" | cut -c1-16)"
+  if [ "$(cat "$TPL_DIR/.engine_patch" 2>/dev/null)" != "$SUM" ]; then
+    [ -f "$TPL_DIR/android_debug.orig.apk" ] || cp "$TPL_DIR/android_debug.apk" "$TPL_DIR/android_debug.orig.apk"
+    python3 - "$TPL_DIR/android_debug.orig.apk" "$TPL_DIR/android_debug.apk" "$SO_XZ" <<'PY'
+import lzma, sys, zipfile
+src, dst, so = sys.argv[1:]
+data = lzma.open(so).read()
+with zipfile.ZipFile(src) as zi, zipfile.ZipFile(dst, "w") as zo:
+    for it in zi.infolist():
+        buf = data if it.filename == "lib/arm64-v8a/libgodot_android.so" else zi.read(it)
+        zo.writestr(it, buf, compress_type=it.compress_type)
+PY
+    echo "$SUM" > "$TPL_DIR/.engine_patch"
+  fi
+fi
+
 if [ ! -d "$SDK/build-tools/36.1.0" ]; then
   curl -sSL -o "$DL/clt.zip" https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
   mkdir -p "$SDK/cmdline-tools" && unzip -q -o "$DL/clt.zip" -d "$DL/clt"
